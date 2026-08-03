@@ -1,0 +1,97 @@
+import { buildChain, rootCause } from './chain';
+import { installStackTraceHook } from './frames';
+import { installHandlers } from './handlers';
+import { HttpTransport, type Transport } from './transport';
+import type { CapturedError, SentinelOptions } from './types';
+
+export type { CapturedError, ExceptionInfo, Frame, SentinelOptions } from './types';
+export { buildChain, rootCause } from './chain';
+export { framesFor, installStackTraceHook } from './frames';
+
+interface Runtime {
+  applicationRoots: string[];
+  transport: Transport | null;
+  onCapture: ((error: CapturedError) => void) | null;
+}
+
+let runtime: Runtime | null = null;
+
+/**
+ * Starts capture. Call this before anything else in the process — see `register.ts` for the
+ * zero-code-change form.
+ *
+ * Ordering is not a style preference: `Error.prepareStackTrace` is consulted lazily, but only for
+ * errors constructed after the hook is in place, and any library that installs its own hook after
+ * ours without delegating will displace us.
+ */
+export function init(options: SentinelOptions = {}): void {
+  installStackTraceHook(options.stackTraceLimit ?? 50);
+
+  runtime = {
+    applicationRoots: options.applicationRoots ?? [process.cwd()],
+    transport: options.endpoint
+      ? new HttpTransport({
+          endpoint: options.endpoint,
+          serviceName: options.serviceName ?? 'unknown-service',
+          serviceVersion: options.serviceVersion ?? '0.0.0',
+        })
+      : null,
+    onCapture: options.onCapture ?? null,
+  };
+
+  if (options.captureUnhandled !== false) {
+    installHandlers({
+      capture: (thrown, mechanism) => build(thrown, mechanism, {}),
+      flush: (error) => deliver(error),
+    });
+  }
+}
+
+/** Builds the payload without sending it. Exported for tests and for callers with their own sink. */
+export function build(
+  thrown: unknown,
+  mechanism: string,
+  context: Record<string, unknown>,
+): CapturedError {
+  const roots = runtime?.applicationRoots ?? [process.cwd()];
+  return {
+    chain: buildChain(thrown, { applicationRoots: roots }),
+    mechanism,
+    timestamp: new Date().toISOString(),
+    context,
+  };
+}
+
+async function deliver(error: CapturedError): Promise<void> {
+  runtime?.onCapture?.(error);
+  await runtime?.transport?.send(error);
+}
+
+/**
+ * Reports a handled error — the `catch` block case, equivalent to `log.error("...", e)` on the JVM.
+ *
+ * Returns a promise for tests and for shutdown paths that need to await delivery. Ignoring it is
+ * fine and is the expected usage: delivery never rejects.
+ */
+export function captureError(
+  thrown: unknown,
+  context: Record<string, unknown> = {},
+): Promise<void> {
+  if (!runtime) {
+    // init() was never called. Silence here would be indistinguishable from "no errors happened",
+    // which is the worst possible failure mode for an error reporter.
+    process.stderr.write('[sentinel] captureError called before init(); dropping\n');
+    return Promise.resolve();
+  }
+  return deliver(build(thrown, 'handled', context));
+}
+
+/** The link that gets fingerprinted, for callers that want to inspect it. */
+export function rootCauseOf(error: CapturedError) {
+  return rootCause(error.chain);
+}
+
+/** Tests only. */
+export function reset(): void {
+  runtime = null;
+}
