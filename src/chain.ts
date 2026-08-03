@@ -55,7 +55,7 @@ function link(thrown: unknown, suppressed: boolean, options: FrameOptions): Exce
  * Flattens a thrown value into its cause chain, outermost first.
  *
  * This is the part that has no honest string-parsing equivalent. Java's printStackTrace() writes
- * the whole chain into one blob, so sentinel-jvm can recover it with regex. In V8, `err.stack` is
+ * the whole chain into one blob, so sentinel's JVM path can recover it with regex. In V8, `err.stack` is
  * *only that error* — `err.cause` (Node 16.9+) is a separate live object that never appears in the
  * string. Anyone reading `exception.stacktrace` off an OTLP record therefore cannot see the cause
  * chain at all, and sentinel's fingerprint is built on the root cause. Walking the objects is the

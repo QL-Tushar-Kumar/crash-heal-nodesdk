@@ -1,7 +1,7 @@
 # sentinel-node
 
 In-process error capture for Node.js services. Emits **structured, source-mapped stack frames** to
-[sentinel](../sentinel-jvm), which fingerprints, deduplicates, classifies and forwards real defects
+[sentinel](../sentinel), which fingerprints, deduplicates, classifies and forwards real defects
 to a fixer agent.
 
 Zero runtime dependencies.
@@ -11,7 +11,7 @@ Zero runtime dependencies.
 ## Why this exists instead of the OpenTelemetry log bridge
 
 On the JVM, the OTel agent instruments logback and hands sentinel a complete `printStackTrace()`
-string. Parsing it is annoying but lossless, so `sentinel-jvm` does exactly that.
+string. Parsing it is annoying but lossless, so sentinel's JVM path does exactly that.
 
 Node is not the same situation, in three ways that all matter:
 
@@ -85,14 +85,17 @@ try {
 
 | Variable | Default | Notes |
 |---|---|---|
-| `SENTINEL_ENDPOINT` | — | Unset means capture-only, no delivery |
+| `SENTINEL_ENDPOINT` | — | `http://sentinel-host:8080/v1/errors`. Unset means capture-only, no delivery |
 | `SENTINEL_SERVICE_NAME` | `unknown-service` | |
-| `SENTINEL_SERVICE_VERSION` | `0.0.0` | Use the git SHA when you have one |
-| `SENTINEL_APPLICATION_ROOTS` | `process.cwd()` | Comma-separated |
+| `SENTINEL_SERVICE_VERSION` | `0.0.0` | |
+| `SENTINEL_COMMIT` | — | Git SHA. Sentinel keys its claim on this, which is what makes a fix verifiable against exactly the code that failed. Falls back to the version. |
+| `SENTINEL_REPOSITORY` | — | What the fixer agent clones |
+| `SENTINEL_ENVIRONMENT` | — | `production`, `staging`, … |
+| `SENTINEL_APPLICATION_ROOTS` | `process.cwd()` | Comma-separated. Application paths are reported relative to these. |
 | `SENTINEL_CAPTURE_UNHANDLED` | `true` | `false` disables the process handlers |
 | `SENTINEL_SPOOL_DIR` | OS temp dir | Where crash reports wait for the next start. **Use a volume that outlives the container.** |
 
-Note there is no equivalent of sentinel-jvm's `SENTINEL_APPLICATIONPACKAGES`. Node gives absolute
+Note there is no equivalent of sentinel's `SENTINEL_APPLICATIONPACKAGES`. Node gives absolute
 paths, so "not `node_modules`, not `node:`" is a structural test rather than a hand-maintained
 prefix list — the setting that most easily wrecks fingerprint quality on the JVM simply does not
 exist here.
@@ -117,7 +120,7 @@ exist here.
         "suppressed": false,
         "frames": [
           { "method": "loadConfig", "declaringClass": null,
-            "file": "/app/src/config.ts", "line": 7, "column": 15,
+            "file": "src/config.ts", "line": 7, "column": 15,
             "applicationCode": true, "native": false, "sourceMapped": true,
             "package": null,
             "codeFrame": {
@@ -150,6 +153,12 @@ when they do the line number points at the wrong code *silently*. Lifted from th
 **`package`** — which dependency a non-application frame belongs to, with its version. Whether the
 throw site is your code or a dependency's is a fork in the fix strategy: edit a file, versus pin,
 patch or upgrade.
+
+Application paths are **relative to `applicationRoots`** — `src/config.ts`, not
+`/app/src/config.ts`. The path is a fingerprint input, so an absolute one would bake the deployment
+directory into the hash and group the same defect differently in a container than in a checkout. It
+is also what the consumer needs: a fixer agent clones the repository, where `src/config.ts` exists
+and `/app/src/config.ts` does not.
 
 **`mechanism`** — `unhandledRejection` implies a fix pattern that does not exist in Java at all: a
 missing `await` or a missing `.catch()`.

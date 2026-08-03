@@ -6,7 +6,7 @@ export type SpoolFn = (error: CapturedError) => void;
 /**
  * Catches the errors nobody logged, without changing what the process does about them.
  *
- * This closes sentinel-jvm's documented blind spot — "anything never logged with a throwable is
+ * This closes sentinel's documented JVM blind spot — "anything never logged with a throwable is
  * invisible" — and it matters far more here than it did on the JVM. An unhandled promise rejection
  * is the characteristic Node production failure: a missing `await`, a `.then()` without a
  * `.catch()`, a fire-and-forget handler. None of it reaches a logger, so no log-bridge
