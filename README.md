@@ -180,6 +180,25 @@ import { expressErrorHandler } from 'sentinel-node';
 app.use(expressErrorHandler());   // Express 4 and 5, Connect, anything Connect-compatible
 ```
 
+Measured on both current majors, with a wrapped ENOENT thrown from a route:
+
+| | Express 5.2 | Express 4.22 | Express 4.22 + `express-async-errors` |
+|---|---|---|---|
+| sync route throw | ✅ | ✅ | ✅ |
+| async route throw | ✅ | ⚠️ escapes to the process handler | ✅ |
+| cause chain, ENOENT `path`, code frame | ✅ | sync routes only | ✅ |
+| `http.route` context | ✅ | sync routes only | ✅ |
+
+**On Express 4, add `express-async-errors`.** Without it an async handler's rejection never reaches
+*any* error middleware — it becomes an unhandled rejection that crashes the process. That is
+Express 4's own long-standing behaviour, not something this library introduces, and it is why that
+package exists. Such errors are still captured, via the process handler and the crash spool, but
+they arrive without request context and only on the next start.
+
+```bash
+npm i express-async-errors     # then: require('express-async-errors') before your routes
+```
+
 It re-throws onward via `next(error)`, so your own error page and status codes are unchanged. It
 also attaches the request context — `http.route` as the *pattern* (`/orders/:id`, stable across
 requests), `http.method`, and `x-request-id`. The query string is dropped deliberately: tokens live
