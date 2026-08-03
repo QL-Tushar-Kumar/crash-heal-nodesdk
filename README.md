@@ -98,14 +98,22 @@ exist here.
     "mechanism": "unhandledRejection",       // | uncaughtException | handled
     "timestamp": "2026-08-03T…",
     "chain": [                               // outermost first
-      { "type": "Error", "message": "could not load order 88213", "code": null,
-        "suppressed": false, "frames": [ /* … */ ] },
-      { "type": "Error", "message": "connect ECONNREFUSED 127.0.0.1:5432",
-        "code": "ECONNREFUSED", "suppressed": false,
+      { "type": "Error", "message": "order-service failed to start",
+        "code": null, "properties": {}, "suppressed": false, "frames": [ /* … */ ] },
+      { "type": "Error", "message": "ENOENT: no such file or directory, open '/app/config/production.json'",
+        "code": "ENOENT",
+        "properties": { "errno": "-2", "syscall": "open", "path": "/app/config/production.json" },
+        "suppressed": false,
         "frames": [
-          { "declaringClass": null, "method": "loadOrder",
-            "file": "/app/src/order-service.ts", "line": 9, "column": 17,
-            "applicationCode": true, "native": false, "sourceMapped": true }
+          { "method": "loadConfig", "declaringClass": null,
+            "file": "/app/src/config.ts", "line": 7, "column": 15,
+            "applicationCode": true, "native": false, "sourceMapped": true,
+            "package": null,
+            "codeFrame": {
+              "start": 4, "target": 7,
+              "lines": ["", "function loadConfig(): Config {", "  // …",
+                        "  const raw = readFileSync('/app/config/production.json', 'utf8');", "…"]
+            } }
         ] }
     ],
     "context": { "orderId": "88213" }
@@ -113,11 +121,30 @@ exist here.
 }
 ```
 
-`Frame` and `ExceptionInfo` mirror sentinel's Java records deliberately, so the server consumes them
-without a translation layer — and skips `parse/` entirely, since there is no string to parse.
+Four fields carry most of the value for a fixer agent, and three of them have no JVM equivalent:
 
-`code` has no JVM equivalent. `ECONNREFUSED` / `ETIMEDOUT` / `ER_DUP_ENTRY` is a far better
-classifier key than substring-matching an English message a library may reword at any release.
+**`properties`** — every non-standard own property of the error, flattened to dotted keys. This is
+the largest difference from the JVM. A Java exception is only `(type, message, cause, stack)`; a
+Node error is an ordinary object, and the ecosystem hangs the actionable detail off it — `path` on
+ENOENT, `address`/`port` on ECONNREFUSED, `constraint`/`table` on a pg violation, `issues` on a Zod
+failure. It is captured generically rather than per-library, so a library this code has never heard
+of still produces useful output.
+
+**`codeFrame`** — the source around the throw site, on application frames only. Not merely a
+convenience over cloning the repo: the deployed build and repository HEAD routinely differ, and
+when they do the line number points at the wrong code *silently*. Lifted from the source map's
+`sourcesContent` when present, so it works in a container that ships only `dist/`. Requires
+`tsc --inlineSources`. Disable with `includeCodeFrames: false`.
+
+**`package`** — which dependency a non-application frame belongs to, with its version. Whether the
+throw site is your code or a dependency's is a fork in the fix strategy: edit a file, versus pin,
+patch or upgrade.
+
+**`mechanism`** — `unhandledRejection` implies a fix pattern that does not exist in Java at all: a
+missing `await` or a missing `.catch()`.
+
+`Frame` and `ExceptionInfo` otherwise mirror sentinel's Java records, so the server consumes them
+without a translation layer — and skips `parse/` entirely, since there is no string to parse.
 
 ---
 
@@ -125,7 +152,14 @@ classifier key than substring-matching an English message a library may reword a
 
 **Redaction happens server-side.** Sentinel already redacts before persisting and before the
 webhook, and that single control point is worth more than two implementations that can disagree.
-Nothing is stripped here.
+Nothing is stripped here — but `properties` is flattened to dotted keys *because* of that. Sentinel
+redacts by matching key names against `pass|token|secret|auth|…`, and a nested object would hide
+`config.headers.authorization` from that scan. Flattening puts every leaf in front of the redactor.
+
+**Error properties can carry credentials.** An axios error holds request headers; a driver's
+connection error can hold a DSN with a password. The flat shape above is what makes sentinel's
+redactor able to see them, so verify redaction is working before pointing this at a real fixer
+agent — the same shadow-mode check sentinel already documents.
 
 **`Error.prepareStackTrace` is taken over cooperatively.** It is a single global slot that Sentry,
 Datadog and `source-map-support` all want. This library stashes the CallSites and delegates
@@ -145,15 +179,29 @@ telemetry. Every failure path ends in a stderr line.
 
 ## Status
 
-v0.1.0. Capture, chain walking, source mapping and HTTP JSON delivery are implemented and tested
-(`npm test`, 11 tests). Verified end to end on Node 24: a TypeScript app with an unhandled
-rejection delivers root cause `ECONNREFUSED` at `src/app.ts:9` with `sourceMapped: true`, and still
-exits 1.
+v0.1.0. Capture, chain walking, source mapping, error properties, code frames, package attribution
+and HTTP JSON delivery are implemented and tested (`npm test`, 19 tests).
+
+Verified end to end on Node 24 — a TypeScript app with an unhandled rejection delivers:
+
+```
+[Error] order-service failed to start          src/app.ts:15  sourceMapped=true
+[Error] ENOENT: … open '/app/config/production.json'
+        code       ENOENT
+        properties {"errno":"-2","syscall":"open","path":"/app/config/production.json"}
+        throw site src/app.ts:7  sourceMapped=true
+             >  7 |   const raw = readFileSync('/app/config/production.json', 'utf8');
+```
+
+…and still exits 1. The code frame came from the source map, with no `.ts` file on disk.
 
 Not done yet:
 
 - **Sentinel needs a `/v1/errors` endpoint** to receive this. Its current ingest is OTLP protobuf at
   `/v1/logs`; structured frames should bypass `parse/` and go straight to the fingerprinter.
+- **No request context.** `AsyncLocalStorage` survives `await` and would let an error carry its
+  route, method and request id — how to *reproduce* the defect. This is the next-largest gain and
+  it needs a few lines of middleware in the app.
 - **No `trace_id` correlation.** If the service already runs OTel for traces, read the active span
   from `@opentelemetry/api` and attach it.
 - **No batching.** One POST per error. Fine at current volume, and sentinel deduplicates on

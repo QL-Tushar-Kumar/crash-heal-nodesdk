@@ -1,6 +1,7 @@
 import { findSourceMap } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
+import { codeFrameFor, packageFor } from './source';
 import type { Frame } from './types';
 
 /**
@@ -92,6 +93,8 @@ interface ResolvedPosition {
   file: string;
   line: number;
   column: number;
+  /** Original source text from the map's `sourcesContent`, when the build embedded it. */
+  embedded?: string;
 }
 
 /**
@@ -116,6 +119,17 @@ function resolveOriginal(file: string, line: number, column: number): ResolvedPo
       return null;
     }
 
+    // sourcesContent is parallel to sources, so the original path is the lookup key. Present only
+    // when the build embedded sources (tsc --inlineSources); absent is normal, not an error.
+    let embedded: string | undefined;
+    const payload = map.payload as { sources?: string[]; sourcesContent?: (string | null)[] };
+    if (payload?.sources && payload.sourcesContent) {
+      const index = payload.sources.indexOf(entry.originalSource);
+      if (index !== -1) {
+        embedded = payload.sourcesContent[index] ?? undefined;
+      }
+    }
+
     let originalFile = entry.originalSource;
     if (originalFile.startsWith('file://')) {
       originalFile = fileURLToPath(originalFile);
@@ -124,6 +138,7 @@ function resolveOriginal(file: string, line: number, column: number): ResolvedPo
       file: originalFile,
       line: entry.originalLine + 1,
       column: (entry.originalColumn ?? 0) + 1,
+      embedded,
     };
   } catch {
     // A malformed or unreadable map must degrade to the compiled position, never throw.
@@ -133,6 +148,8 @@ function resolveOriginal(file: string, line: number, column: number): ResolvedPo
 
 export interface FrameOptions {
   applicationRoots: string[];
+  /** Code frames carry source text off the machine; opt out where that is not acceptable. */
+  includeCodeFrames?: boolean;
 }
 
 /**
@@ -162,6 +179,7 @@ export function toFrame(site: CallSite, options: FrameOptions): Frame {
   let line = rawLine;
   let column = rawColumn;
   let sourceMapped = false;
+  let embedded: string | undefined;
 
   if (rawFile && rawLine !== null && rawColumn !== null && !native) {
     const original = resolveOriginal(rawFile, rawLine, rawColumn);
@@ -170,8 +188,18 @@ export function toFrame(site: CallSite, options: FrameOptions): Frame {
       line = original.line;
       column = original.column;
       sourceMapped = true;
+      embedded = original.embedded;
     }
   }
+
+  const applicationCode = isApplicationCode(file, native, options.applicationRoots);
+
+  // Source is attached for application frames only. Dependency internals are noise the agent
+  // cannot act on anyway, and reading them would multiply the payload for no benefit.
+  const codeFrame =
+    applicationCode && file && line !== null && options.includeCodeFrames !== false
+      ? codeFrameFor(file, line, embedded)
+      : null;
 
   return {
     declaringClass: site.getTypeName(),
@@ -179,9 +207,11 @@ export function toFrame(site: CallSite, options: FrameOptions): Frame {
     file,
     line,
     column,
-    applicationCode: isApplicationCode(file, native, options.applicationRoots),
+    applicationCode,
     native,
     sourceMapped,
+    codeFrame,
+    package: !applicationCode && rawFile ? packageFor(rawFile) : null,
   };
 }
 

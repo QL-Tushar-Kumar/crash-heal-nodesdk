@@ -8,6 +8,27 @@
  * nothing on this path needs it.
  */
 
+/**
+ * The source around a throw site, so the fixer agent can see the failing code as it actually ran.
+ *
+ * This is not merely a convenience over cloning the repo. The deployed build and the repository
+ * HEAD routinely differ, and when they do the line numbers in the frame point at the wrong code —
+ * silently, and in a way the agent cannot detect. The code frame pins what was really executing.
+ */
+export interface CodeFrame {
+  /** 1-based line number of `lines[0]`. */
+  start: number;
+  lines: string[];
+  /** 1-based line the frame points at. */
+  target: number;
+}
+
+/** Which dependency a non-application frame belongs to. */
+export interface PackageRef {
+  name: string;
+  version: string | null;
+}
+
 export interface Frame {
   /** CallSite.getTypeName() — the receiver's constructor name. Java's declaringClass. */
   declaringClass: string | null;
@@ -22,6 +43,13 @@ export interface Frame {
   native: boolean;
   /** True when the position was resolved through a source map (i.e. .ts rather than .js). */
   sourceMapped: boolean;
+  /** Populated for application frames only. */
+  codeFrame: CodeFrame | null;
+  /**
+   * Populated for node_modules frames only. Whether the throw site is your code or a dependency's
+   * is a fork in the fix strategy — edit a file versus pin, patch or upgrade a version.
+   */
+  package: PackageRef | null;
 }
 
 /** One link in a cause chain. */
@@ -31,6 +59,16 @@ export interface ExceptionInfo {
   message: string;
   /** Node's `err.code` — ECONNREFUSED, ER_DUP_ENTRY. No Java equivalent; the classifier wants it. */
   code: string | null;
+  /**
+   * Every non-standard own property of the error, flattened to dotted keys.
+   *
+   * This is the largest single difference from the JVM. A Java exception is only
+   * (type, message, cause, stack); a Node error is an ordinary object, and the whole ecosystem
+   * hangs the useful detail off it — `path` on ENOENT, `address`/`port` on ECONNREFUSED,
+   * `constraint`/`table` on a pg violation, `issues` on a Zod failure. Capturing it generically
+   * rather than per-library means new libraries work without a code change here.
+   */
+  properties: Record<string, string>;
   frames: Frame[];
   /**
    * True for the members of an AggregateError. Mirrors Java's `suppressed` flag: these are
@@ -63,6 +101,13 @@ export interface SentinelOptions {
   stackTraceLimit?: number;
   /** Install process-level handlers for uncaughtException / unhandledRejection. */
   captureUnhandled?: boolean;
+  /**
+   * Attach source text around application frames. Default true.
+   *
+   * Set false where source must not leave the machine — the trade is that the fixer agent then
+   * has to infer the failing code from repository HEAD, which is not necessarily what was running.
+   */
+  includeCodeFrames?: boolean;
   /** Where to POST. When unset, capture still works and onCapture still fires. */
   endpoint?: string;
   serviceName?: string;

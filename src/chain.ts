@@ -1,4 +1,5 @@
 import { framesFor, type FrameOptions } from './frames';
+import { extraProperties } from './properties';
 import type { ExceptionInfo } from './types';
 
 /** A malicious or merely careless `cause` graph must not hang the process. */
@@ -44,6 +45,7 @@ function link(thrown: unknown, suppressed: boolean, options: FrameOptions): Exce
     type,
     message,
     code,
+    properties: extraProperties(thrown),
     frames: thrown instanceof Error ? framesFor(thrown, options) : [],
     suppressed,
   };

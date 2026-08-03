@@ -10,6 +10,7 @@ export { framesFor, installStackTraceHook } from './frames';
 
 interface Runtime {
   applicationRoots: string[];
+  includeCodeFrames: boolean;
   transport: Transport | null;
   onCapture: ((error: CapturedError) => void) | null;
 }
@@ -29,6 +30,7 @@ export function init(options: SentinelOptions = {}): void {
 
   runtime = {
     applicationRoots: options.applicationRoots ?? [process.cwd()],
+    includeCodeFrames: options.includeCodeFrames !== false,
     transport: options.endpoint
       ? new HttpTransport({
           endpoint: options.endpoint,
@@ -55,7 +57,10 @@ export function build(
 ): CapturedError {
   const roots = runtime?.applicationRoots ?? [process.cwd()];
   return {
-    chain: buildChain(thrown, { applicationRoots: roots }),
+    chain: buildChain(thrown, {
+      applicationRoots: roots,
+      includeCodeFrames: runtime?.includeCodeFrames !== false,
+    }),
     mechanism,
     timestamp: new Date().toISOString(),
     context,
