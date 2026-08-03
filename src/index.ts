@@ -8,7 +8,13 @@ import type { CapturedError, SentinelOptions } from './types';
 export type { CapturedError, ExceptionInfo, Frame, SentinelOptions } from './types';
 export { buildChain, rootCause } from './chain';
 export { framesFor, installStackTraceHook } from './frames';
-export { expressErrorHandler } from './express';
+export {
+  expressErrorHandler,
+  fastifyOnError,
+  koaErrorListener,
+  httpContext,
+  type HttpContextInput,
+} from './integrations';
 
 interface Runtime {
   applicationRoots: string[];

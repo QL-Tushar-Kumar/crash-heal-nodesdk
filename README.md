@@ -221,19 +221,70 @@ pinning it.
 
 ### Other frameworks
 
-There is nothing per-framework to *implement* — `captureError` is the whole integration surface.
-Each framework just needs telling where its errors surface:
+Fastify and Koa ship too:
 
 ```ts
-// Fastify
-fastify.setErrorHandler((err, req, reply) => { captureError(err, { 'http.route': req.routeOptions.url }); throw err; });
+import { fastifyOnError, koaErrorListener } from 'sentinel-node';
 
-// Koa
-app.on('error', (err, ctx) => captureError(err, { 'http.route': ctx._matchedRoute }));
+fastify.addHook('onError', fastifyOnError());   // Fastify 4 and 5
+app.on('error', koaErrorListener());            // Koa
+```
 
+Anything else needs one line wherever that framework surfaces errors:
+
+```ts
 // NestJS — in an ExceptionFilter
 catch(err: unknown) { captureError(err); throw err; }
+
+// BullMQ and other job queues
+worker.on('failed', (job, err) => captureError(err, { 'job.name': job?.name, 'job.id': job?.id }));
 ```
+
+## Adding an integration
+
+Integrations live in [`src/integrations/`](src/integrations/) and are deliberately mechanical —
+read the framework's error hook, pull context from its request object, hand both to `captureError`.
+Two rules hold for all of them:
+
+**1. Observe, never intervene.** Prefer whichever hook does not own the response — Fastify's
+`onError` rather than `setErrorHandler`, because the latter *replaces* the application's error
+response. Where no such hook exists (Express), forward the error onward exactly as received. An
+error reporter that changes what the application does about an error is a worse bug than the one it
+was installed to find.
+
+**2. Build context with `httpContext()`, never by hand.** It strips the query string, and that is a
+security control rather than tidiness — tokens live there and this payload leaves the process. A
+control re-implemented in five files is one that will eventually be missing from one of them.
+
+A complete integration is about thirty lines:
+
+```ts
+import { captureError } from '../index';
+import { httpContext, safely } from './http';
+
+export function myFrameworkHook() {
+  return function sentinelHook(error: unknown, request: MyRequest): void {
+    try {
+      captureError(error, safely(() => httpContext({
+        method: request.method,
+        url: request.url,          // query stripped for you
+        route: request.routePattern,
+        headers: request.headers,
+      })));
+    } catch {
+      // Reporting must never break the request.
+    }
+  };
+}
+
+interface MyRequest { method?: string; url?: string; routePattern?: string; headers?: Record<string, unknown>; }
+```
+
+Then export it from `src/integrations/index.ts` and add tests to `test/integrations.test.ts`.
+
+Note the request type is a **structural interface, not an import of the framework**. That is what
+keeps this package dependency-free and every integration safe to load regardless of what the
+application actually uses.
 
 ## Relationship to OpenTelemetry
 
