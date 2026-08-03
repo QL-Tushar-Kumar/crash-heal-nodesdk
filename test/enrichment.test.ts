@@ -63,6 +63,35 @@ test('survives throwing getters and circular references', () => {
   assert.equal(properties.self, '[circular]');
 });
 
+/**
+ * A shared reference is not a cycle. Tracking every object ever visited — rather than the current
+ * path — silently reported a real ZodError's `issues` as "[circular]", discarding the only field
+ * that says what failed validation.
+ */
+test('does not mistake a shared reference for a cycle', () => {
+  const shared = { detail: 'referenced twice' };
+  const error = Object.assign(new Error('shared'), { first: shared, second: shared });
+
+  const properties = extraProperties(error);
+  assert.equal(properties['first.detail'], 'referenced twice');
+  assert.equal(
+    properties['second.detail'],
+    'referenced twice',
+    'the second branch must be walked too — it is shared, not cyclic',
+  );
+});
+
+/** Zod reports the failing field as issues[n].path, one level deeper than the depth cap allows. */
+test('collapses primitive arrays so a validation path stays readable', () => {
+  const error = Object.assign(new Error('Validation failed'), {
+    issues: [{ path: ['user', 'email'], code: 'invalid_format', message: 'Invalid email address' }],
+  });
+
+  const properties = extraProperties(error);
+  assert.equal(properties['issues.0.path'], 'user.email');
+  assert.equal(properties['issues.0.message'], 'Invalid email address');
+});
+
 test('omits standard fields already modelled as first-class', () => {
   const properties = extraProperties(new Error('plain'));
   for (const key of ['name', 'message', 'stack', 'cause']) {

@@ -148,6 +148,47 @@ without a translation layer — and skips `parse/` entirely, since there is no s
 
 ---
 
+## Third-party libraries
+
+Capture itself is universal — `type`, `code` and `properties` come off any Error object whatever
+created it. **Stack quality is what varies**, and it depends on how the library produced the error.
+Measured against real versions:
+
+| Case | Result |
+|---|---|
+| Sync throw from library code (`pg-types` 2.2.0) | Full stack, app frame **and** `package: pg-types@2.2.0` |
+| Validation error (`zod` 4.4.3) | App frame, plus `issues.0.path = user.email` and each message |
+| **Async I/O error (`pg` 8.22.0 connect)** | **One frame, no app frame** |
+
+That last row is not a defect in this library and no capture tool can fix it. The raw error is
+literally one frame deep:
+
+```
+Error: connect ECONNREFUSED 127.0.0.1:59999
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)
+```
+
+It is created in a libuv callback, and by then the JS stack that initiated the connection is gone.
+
+**The fix is to wrap at the call site**, which is idiomatic anyway:
+
+```ts
+try {
+  await client.connect();
+} catch (cause) {
+  throw new Error('loadPendingOrders: database unreachable', { cause });
+}
+```
+
+The wrapper is constructed in your code, so it carries the app frame and the code frame; the cause
+chain preserves the original with its `code` and `properties`. Verified — the outer link reports
+`orders.ts:9` while the inner keeps `ECONNREFUSED` with `address`/`port`.
+
+Worth noting how little this costs in practice: the errors that lose their stack this way are
+overwhelmingly async I/O failures, which sentinel classifies `DEPENDENCY` or `SATURATION` and never
+routes to a code-fixing agent. The errors that *do* reach the fixer agent — `DEFECT`, thrown
+synchronously from application code — are the ones that keep full stacks.
+
 ## Design notes
 
 **Redaction happens server-side.** Sentinel already redacts before persisting and before the

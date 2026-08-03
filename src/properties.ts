@@ -22,7 +22,7 @@ export function extraProperties(thrown: unknown): Record<string, string> {
   if (!(thrown instanceof Error)) return {};
 
   const out: Record<string, string> = {};
-  const seen = new WeakSet<object>();
+  const seen = new Set<object>();
   // The error itself has to be in the cycle set before the walk starts. `err.self = err` and
   // `err.response.error = err` are both real shapes, and without this the walk re-enters the root.
   seen.add(thrown);
@@ -37,26 +37,41 @@ export function extraProperties(thrown: unknown): Record<string, string> {
     if (typeof value === 'function') return;
 
     if (typeof value === 'object') {
+      // Cycle detection tracks the *current path*, not everything ever visited. A global set is
+      // the obvious implementation and it is wrong: an object reachable from two sibling branches
+      // is shared, not cyclic. Getting this backwards silently discarded a ZodError's `issues` —
+      // the one field that makes a validation failure fixable — as "[circular]".
       if (seen.has(value as object)) {
         out[prefix] = '[circular]';
         return;
       }
-      seen.add(value as object);
+
+      // An array of primitives is a value, not a structure, so it is emitted whole and before the
+      // depth check. Zod reports the failing field as `issues[n].path` — ['user','email'] — which
+      // sits one level too deep and would otherwise flatten to "[object]", losing the only thing
+      // that identifies *which* field was invalid.
+      if (Array.isArray(value) && value.every(isPrimitive)) {
+        out[prefix] = truncate(value.join('.'));
+        return;
+      }
 
       if (depth >= MAX_DEPTH) {
         out[prefix] = '[object]';
         return;
       }
+
+      seen.add(value as object);
       if (Array.isArray(value)) {
         // Arrays of validation issues are common (zod, sequelize) and worth keeping whole-ish.
         value.slice(0, 5).forEach((item, index) => visit(item, `${prefix}.${index}`, depth + 1));
-        return;
+      } else {
+        for (const key of Object.keys(value as object)) {
+          const nested = safeGet(value as Record<string, unknown>, key);
+          if (nested === SKIP) continue;
+          visit(nested, `${prefix}.${key}`, depth + 1);
+        }
       }
-      for (const key of Object.keys(value as object)) {
-        const nested = safeGet(value as Record<string, unknown>, key);
-        if (nested === SKIP) continue;
-        visit(nested, `${prefix}.${key}`, depth + 1);
-      }
+      seen.delete(value as object);
       return;
     }
 
@@ -90,6 +105,10 @@ function safeGet(target: Record<string, unknown>, key: string): unknown {
   } catch {
     return SKIP;
   }
+}
+
+function isPrimitive(value: unknown): boolean {
+  return value === null || (typeof value !== 'object' && typeof value !== 'function');
 }
 
 function truncate(value: string): string {
