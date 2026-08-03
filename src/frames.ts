@@ -213,17 +213,20 @@ export function toFrame(site: CallSite, options: FrameOptions): Frame {
 
   const applicationCode = isApplicationCode(file, native, options.applicationRoots);
 
+  // Code frames are read before the path is made relative, because reading needs the real location.
+  const absoluteFile = file;
+
   // Source is attached for application frames only. Dependency internals are noise the agent
   // cannot act on anyway, and reading them would multiply the payload for no benefit.
   const codeFrame =
-    applicationCode && file && line !== null && options.includeCodeFrames !== false
-      ? codeFrameFor(file, line, embedded)
+    applicationCode && absoluteFile && line !== null && options.includeCodeFrames !== false
+      ? codeFrameFor(absoluteFile, line, embedded)
       : null;
 
   return {
     declaringClass: site.getTypeName(),
     method: site.getFunctionName() ?? site.getMethodName(),
-    file,
+    file: relativize(file, applicationCode, options.applicationRoots),
     line,
     column,
     applicationCode,
@@ -232,6 +235,35 @@ export function toFrame(site: CallSite, options: FrameOptions): Frame {
     codeFrame,
     package: !applicationCode && rawFile ? packageFor(rawFile) : null,
   };
+}
+
+/**
+ * Reports application files relative to their root: `/app/src/config.ts` becomes `src/config.ts`.
+ *
+ * <p>Two reasons, and both matter.
+ *
+ * The path is a fingerprint input. An absolute path bakes the deployment directory into the hash,
+ * so the same defect fingerprints differently between a container at `/app`, a developer's
+ * checkout, and any environment that mounts the code elsewhere — quietly splitting one defect into
+ * several claims and defeating the deduplication this exists to provide.
+ *
+ * It is also what the consumer needs. A fixer agent clones the repository and has to open a file;
+ * `src/config.ts` maps onto that checkout directly, while `/app/src/config.ts` does not exist there
+ * at all.
+ *
+ * Dependency and builtin frames are left alone — `node:fs` and a node_modules path are already
+ * environment-independent, and a relative path would only obscure where they came from.
+ */
+function relativize(file: string | null, applicationCode: boolean, roots: string[]): string | null {
+  if (!file || !applicationCode) return file;
+
+  for (const root of roots) {
+    const prefix = root.endsWith('/') ? root : `${root}/`;
+    if (file.startsWith(prefix)) {
+      return file.slice(prefix.length);
+    }
+  }
+  return file;
 }
 
 /**

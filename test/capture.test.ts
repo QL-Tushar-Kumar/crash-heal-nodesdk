@@ -88,8 +88,38 @@ test('normalises the file:// URLs that ESM reports', () => {
     includeCodeFrames: false,
   });
 
-  assert.equal(frame.file, `${process.cwd()}/src/app.mjs`);
+  assert.equal(frame.file, 'src/app.mjs');
   assert.equal(frame.applicationCode, true, 'an ESM app must not look like vendor code');
+});
+
+/**
+ * The path is a fingerprint input, so an absolute one bakes the deployment directory into the hash
+ * — the same defect would group differently in a container at /app than in a developer checkout,
+ * splitting one claim into several. It is also what the fixer agent needs: it clones the repo, and
+ * `src/app.ts` exists there while `/app/src/app.ts` does not.
+ */
+test('reports application files relative to their root', () => {
+  const site = (file: string) => ({
+    getTypeName: () => null,
+    getFunctionName: () => 'fn',
+    getMethodName: () => null,
+    getFileName: () => file,
+    getLineNumber: () => 1,
+    getColumnNumber: () => 1,
+    isNative: () => false,
+    toString: () => 'fn',
+  });
+  const options = { applicationRoots: ['/app'], includeCodeFrames: false };
+
+  assert.equal(toFrame(site('/app/src/config.ts') as never, options).file, 'src/config.ts');
+
+  // Dependencies and builtins are already environment-independent; relativising them would only
+  // obscure where they came from.
+  assert.equal(
+    toFrame(site('/app/node_modules/pg/lib/client.js') as never, options).file,
+    '/app/node_modules/pg/lib/client.js',
+  );
+  assert.equal(toFrame(site('node:fs') as never, options).file, 'node:fs');
 });
 
 test('returns no frames rather than guessing when the hook missed the error', () => {

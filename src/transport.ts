@@ -15,11 +15,17 @@ export interface HttpTransportOptions {
   endpoint: string;
   serviceName: string;
   serviceVersion: string;
+  /** Git SHA. Sentinel keys its claim on it when present and falls back to the version when not. */
+  commit?: string;
+  repository?: string;
+  environment?: string;
+  instance?: string;
   timeoutMs?: number;
 }
 
 export class HttpTransport implements Transport {
   private readonly endpoint: string;
+  private readonly service: Record<string, string | undefined>;
   private readonly serviceName: string;
   private readonly serviceVersion: string;
   private readonly timeoutMs: number;
@@ -29,6 +35,14 @@ export class HttpTransport implements Transport {
     this.serviceName = options.serviceName;
     this.serviceVersion = options.serviceVersion;
     this.timeoutMs = options.timeoutMs ?? 3000;
+    this.service = {
+      name: options.serviceName,
+      version: options.serviceVersion,
+      commit: options.commit,
+      repository: options.repository,
+      environment: options.environment,
+      instance: options.instance ?? process.env.HOSTNAME,
+    };
   }
 
   /**
@@ -51,8 +65,10 @@ export class HttpTransport implements Transport {
           'x-sentinel-service-version': this.serviceVersion,
         },
         body: JSON.stringify({
-          service: { name: this.serviceName, version: this.serviceVersion },
+          service: this.service,
           runtime: {
+            // Sentinel records this as context. It is also how a mixed fleet stays readable in
+            // /errors: the same claim table now holds both Java and Node defects.
             language: 'nodejs',
             version: process.version,
             pid: process.pid,

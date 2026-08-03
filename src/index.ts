@@ -45,6 +45,9 @@ export function init(options: SentinelOptions = {}): void {
           endpoint: options.endpoint,
           serviceName: options.serviceName ?? 'unknown-service',
           serviceVersion: options.serviceVersion ?? '0.0.0',
+          commit: options.commit,
+          repository: options.repository,
+          environment: options.environment,
         })
       : null,
     onCapture: options.onCapture ?? null,

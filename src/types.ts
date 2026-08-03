@@ -113,6 +113,14 @@ export interface SentinelOptions {
   serviceName?: string;
   serviceVersion?: string;
   /**
+   * The git SHA of the running build. Sentinel keys its claim on it, which is what makes a fix
+   * verifiable — a SHA identifies exactly the code that failed, where a version like `1.0.0` may
+   * cover many builds. Falls back to `serviceVersion` when unset.
+   */
+  commit?: string;
+  repository?: string;
+  environment?: string;
+  /**
    * Where crash reports are written so they survive the process.
    *
    * Defaults to a directory under the OS temp dir. In a container, point this at a volume that

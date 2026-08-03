@@ -16,6 +16,9 @@ init({
   endpoint: process.env.SENTINEL_ENDPOINT,
   serviceName: process.env.SENTINEL_SERVICE_NAME,
   serviceVersion: process.env.SENTINEL_SERVICE_VERSION,
+  commit: process.env.SENTINEL_COMMIT,
+  repository: process.env.SENTINEL_REPOSITORY,
+  environment: process.env.SENTINEL_ENVIRONMENT,
   applicationRoots: process.env.SENTINEL_APPLICATION_ROOTS
     ? process.env.SENTINEL_APPLICATION_ROOTS.split(',').map((root) => root.trim())
     : undefined,
