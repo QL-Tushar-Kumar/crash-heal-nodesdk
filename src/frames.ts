@@ -225,5 +225,29 @@ export function toFrame(site: CallSite, options: FrameOptions): Frame {
 export function framesFor(error: Error, options: FrameOptions): Frame[] {
   const sites = callSitesFor(error);
   if (!sites) return [];
-  return sites.map((site) => toFrame(site, options));
+  return trim(sites.map((site) => toFrame(site, options)));
+}
+
+/** Above this the tail is module-loader plumbing in every real stack seen so far. */
+const MAX_FRAMES = 30;
+
+/**
+ * Drops the frames nobody can act on.
+ *
+ * A raw capture of a trivial two-link error measured 18KB, almost all of it
+ * `node:internal/modules/cjs/loader` repeated a dozen times — the CommonJS loader unwinding, which
+ * is identical for every error ever thrown and tells a fixer agent nothing. That cost is paid on
+ * every occurrence, and it buries the two frames that matter.
+ *
+ * `node:internal/` is the plumbing and goes. Other builtins stay: `node:fs` at the top of an ENOENT
+ * names the operation that failed, which is real signal. node_modules frames stay too — they carry
+ * the package attribution.
+ */
+function trim(frames: Frame[]): Frame[] {
+  const kept = frames.filter((frame) => !frame.file?.startsWith('node:internal/'));
+
+  // Never return a frameless error just because the trim was aggressive: sentinel treats that as
+  // unusable for remediation, which would be a worse outcome than a noisy payload.
+  const result = kept.length > 0 ? kept : frames;
+  return result.slice(0, MAX_FRAMES);
 }

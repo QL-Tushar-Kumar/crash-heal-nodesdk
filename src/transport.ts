@@ -43,7 +43,7 @@ export class HttpTransport implements Transport {
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
     try {
-      await fetch(this.endpoint, {
+      const response = await fetch(this.endpoint, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -61,6 +61,15 @@ export class HttpTransport implements Transport {
         }),
         signal: controller.signal,
       });
+
+      // fetch resolves on 4xx and 5xx — it only rejects on network-level failure. Without this
+      // check a rejected or misrouted webhook is indistinguishable from a delivered one, which is
+      // precisely the failure an error reporter must not have.
+      if (!response.ok) {
+        process.stderr.write(`[sentinel] endpoint returned ${response.status} ${response.statusText}\n`);
+      } else if (process.env.SENTINEL_DEBUG === 'true') {
+        process.stderr.write(`[sentinel] delivered ${response.status} to ${this.endpoint}\n`);
+      }
     } catch (sendError) {
       process.stderr.write(`[sentinel] delivery failed: ${(sendError as Error).message}\n`);
     } finally {
