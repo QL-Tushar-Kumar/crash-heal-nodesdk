@@ -23,15 +23,25 @@ open since September 2024.)
 
 **2. `err.stack` has no cause chain.** In Java the whole chain is in the string. In V8, `err.stack`
 is *only that error* — `err.cause` is a separate live object that never appears in it. Sentinel
-fingerprints on the **root cause**, so anything reading `exception.stacktrace` off an OTLP record
-gets the wrong answer for every wrapped error.
+fingerprints on the **root cause**, so anything reading `exception.stacktrace` gets the wrong answer
+for every wrapped error. Measured against `@opentelemetry/sdk-trace-node`: an error wrapping an
+`ECONNREFUSED` cause produced an `exception.stacktrace` containing no trace of the cause at all.
 
-**3. Compiled coordinates are useless to a fixer agent.** An agent that clones the repo cannot act
-on `dist/order-service.js:88`. It needs `src/order-service.ts:52`.
+**3. The error's own properties are dropped.** `span.recordException()` emits exactly three
+attributes — `exception.type`, `exception.message`, `exception.stacktrace`. An ENOENT's `path`,
+`syscall` and `errno`, a pg violation's `constraint`, a Zod error's `issues` are all discarded, or
+survive only as prose inside the message.
 
 Capturing in-process fixes all three, and does something no out-of-process design can: it sees
 **unhandled promise rejections**, the characteristic Node production failure that no logger ever
 records.
+
+**What OTel does handle**, and this library does not claim otherwise: with `--enable-source-maps`,
+Node rewrites `err.stack` itself, so OTel's `exception.stacktrace` *does* carry original TypeScript
+positions. The remaining gap there is that it is a string to be parsed rather than structured
+frames, and it carries no source text. OTel is also better at everything around the error —
+`trace_id` correlation, HTTP route and `db.statement` from auto-instrumentation, k8s and container
+resource detection. The two are complementary; see "Relationship to OpenTelemetry" below.
 
 The result is that the Node path is *higher* fidelity than the JVM one — it reads live objects
 instead of reverse-engineering a formatted string.
@@ -147,6 +157,28 @@ missing `await` or a missing `.catch()`.
 without a translation layer — and skips `parse/` entirely, since there is no string to parse.
 
 ---
+
+## Relationship to OpenTelemetry
+
+Measured on identical errors against `@opentelemetry/sdk-trace-node` and `span.recordException()`:
+
+| | OTel | sentinel-node |
+|---|---|---|
+| Exception type / message | ✅ (type uses `err.code`, so ENOENT) | ✅ |
+| Stack positions source-mapped | ✅ *with `--enable-source-maps`* | ✅ |
+| Frames | string, must be parsed | structured |
+| **Cause chain** | ❌ absent entirely | ✅ walked |
+| **Error properties** (`path`, `syscall`, `issues`, `constraint`) | ❌ 3 attributes only | ✅ flattened |
+| **Source text at the throw site** | ❌ | ✅ code frames |
+| Unhandled rejections | ❌ not by default | ✅ |
+| `trace_id` correlation | ✅ | ❌ |
+| HTTP route, `db.statement` | ✅ auto-instrumented | ❌ |
+| k8s / container resource detection | ✅ | ❌ |
+| Batching, retry, backpressure | ✅ mature | ❌ one POST per error |
+
+Neither column is a superset. OTel is better at everything *around* the error; this is better at the
+error itself. Running both is the intended configuration — keep OTel for traces and context, and let
+this handle capture.
 
 ## Third-party libraries
 
