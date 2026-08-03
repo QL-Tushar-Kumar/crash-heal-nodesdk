@@ -168,10 +168,29 @@ function isApplicationCode(file: string | null, native: boolean, roots: string[]
   return roots.some((root) => file.startsWith(root));
 }
 
+/**
+ * Normalises what V8 reports as a frame's file.
+ *
+ * Under CommonJS this is a filesystem path; under ESM it is a `file://` URL. Everything downstream
+ * — the application-code test, the code-frame read, the package lookup — compares or opens paths,
+ * so an unconverted URL silently fails every one of them. The symptom is specific and easy to
+ * misread: an ESM service reports frames, but not one of them is marked `applicationCode`, so there
+ * is no throw site and no code frame, and sentinel treats the error as unusable for remediation.
+ */
+function normalizeFile(file: string | null | undefined): string | null {
+  if (!file) return null;
+  if (!file.startsWith('file://')) return file; // plain path, or a `node:` builtin
+  try {
+    return fileURLToPath(file);
+  } catch {
+    return file;
+  }
+}
+
 /** Converts one CallSite, preferring source-mapped coordinates when a map is present. */
 export function toFrame(site: CallSite, options: FrameOptions): Frame {
   const native = site.isNative();
-  const rawFile = site.getFileName() ?? null;
+  const rawFile = normalizeFile(site.getFileName());
   const rawLine = site.getLineNumber();
   const rawColumn = site.getColumnNumber();
 

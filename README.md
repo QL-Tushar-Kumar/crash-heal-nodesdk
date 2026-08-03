@@ -185,6 +185,21 @@ also attaches the request context — `http.route` as the *pattern* (`/orders/:i
 requests), `http.method`, and `x-request-id`. The query string is dropped deliberately: tokens live
 there and this payload leaves the process.
 
+### ESM and CommonJS
+
+Both work, and the same package serves both. Verified on a `"type": "module"` project: named
+imports, capture, request context, source-mapped app frames and code frames all behave identically.
+
+```bash
+node --require sentinel-node/register app.js     # CommonJS
+node --import  sentinel-node/register app.mjs    # ESM (--require also works)
+```
+
+Note that ESM reports a frame's file as a `file://` URL where CommonJS reports a path. That is
+normalised internally; without it an ESM service reports frames of which *none* are marked
+application code, which reads as "capture is broken" with nothing to explain it. There is a test
+pinning it.
+
 ### Other frameworks
 
 There is nothing per-framework to *implement* — `captureError` is the whole integration surface.

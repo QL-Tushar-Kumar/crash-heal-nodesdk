@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { toFrame } from '../src/frames';
 import { framesFor, installStackTraceHook } from '../src/index';
 
 // Before any error in this file exists.
@@ -61,6 +62,34 @@ test('leaves err.stack a normally formatted string', () => {
   const error = thrower();
   assert.equal(typeof error.stack, 'string');
   assert.match(error.stack!, /^Error: captured here\n {4}at /);
+});
+
+/**
+ * ESM reports a frame's file as a `file://` URL; CommonJS reports a path. Everything downstream
+ * compares or opens paths, so an unconverted URL fails every check at once — and the symptom is
+ * easy to misdiagnose: the ESM service still reports frames, but not one is marked
+ * `applicationCode`, so there is no throw site, no code frame, and sentinel rejects the error as
+ * unusable for remediation.
+ */
+test('normalises the file:// URLs that ESM reports', () => {
+  const esmSite = {
+    getTypeName: () => null,
+    getFunctionName: () => 'handler',
+    getMethodName: () => null,
+    getFileName: () => `file://${process.cwd()}/src/app.mjs`,
+    getLineNumber: () => 10,
+    getColumnNumber: () => 5,
+    isNative: () => false,
+    toString: () => 'handler',
+  };
+
+  const frame = toFrame(esmSite as never, {
+    applicationRoots: [process.cwd()],
+    includeCodeFrames: false,
+  });
+
+  assert.equal(frame.file, `${process.cwd()}/src/app.mjs`);
+  assert.equal(frame.applicationCode, true, 'an ESM app must not look like vendor code');
 });
 
 test('returns no frames rather than guessing when the hook missed the error', () => {
