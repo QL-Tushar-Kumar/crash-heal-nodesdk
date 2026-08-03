@@ -1,6 +1,6 @@
 /**
  * The wire model. These shapes mirror sentinel's Java records deliberately, so the server can
- * consume them without a translation layer: Frame -> dev.tushar.sentineljvm.model.Frame,
+ * consume them without a translation layer: Frame -> dev.tushar.sentinel.model.Frame,
  * ExceptionInfo -> model.ExceptionInfo.
  *
  * The whole point of capturing in-process is that we send *these* instead of a formatted string.
