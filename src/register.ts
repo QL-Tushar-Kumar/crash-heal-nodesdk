@@ -20,6 +20,7 @@ init({
     ? process.env.SENTINEL_APPLICATION_ROOTS.split(',').map((root) => root.trim())
     : undefined,
   captureUnhandled: process.env.SENTINEL_CAPTURE_UNHANDLED !== 'false',
+  spoolDir: process.env.SENTINEL_SPOOL_DIR,
 });
 
 if (!process.env.SENTINEL_ENDPOINT) {

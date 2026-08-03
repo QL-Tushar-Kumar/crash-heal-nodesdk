@@ -1,6 +1,7 @@
 import { buildChain, rootCause } from './chain';
 import { installStackTraceHook } from './frames';
 import { installHandlers } from './handlers';
+import { defaultSpoolDir, drain, spool } from './spool';
 import { HttpTransport, type Transport } from './transport';
 import type { CapturedError, SentinelOptions } from './types';
 
@@ -28,6 +29,7 @@ let runtime: Runtime | null = null;
  */
 export function init(options: SentinelOptions = {}): void {
   installStackTraceHook(options.stackTraceLimit ?? 50);
+  const spoolDir = options.spoolDir ?? defaultSpoolDir();
 
   runtime = {
     applicationRoots: options.applicationRoots ?? [process.cwd()],
@@ -45,9 +47,17 @@ export function init(options: SentinelOptions = {}): void {
   if (options.captureUnhandled !== false) {
     installHandlers({
       capture: (thrown, mechanism) => build(thrown, mechanism, {}),
-      flush: (error) => deliver(error),
+      spool: (error) => spool(spoolDir, error),
     });
   }
+
+  // Anything a previous run died with is still on disk. Delivering it here is the only reason a
+  // fatal error ever reaches sentinel at all.
+  void drain(spoolDir, (error) => deliver(error)).then((count) => {
+    if (count > 0) {
+      process.stderr.write(`[sentinel] delivered ${count} crash report(s) from the previous run\n`);
+    }
+  });
 }
 
 /** Builds the payload without sending it. Exported for tests and for callers with their own sink. */

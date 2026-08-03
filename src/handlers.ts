@@ -1,81 +1,53 @@
 import type { CapturedError } from './types';
 
 export type CaptureFn = (thrown: unknown, mechanism: string) => CapturedError;
-export type FlushFn = (error: CapturedError) => Promise<void>;
+export type SpoolFn = (error: CapturedError) => void;
 
 /**
- * Catches the errors nobody logged.
+ * Catches the errors nobody logged, without changing what the process does about them.
  *
  * This closes sentinel-jvm's documented blind spot — "anything never logged with a throwable is
  * invisible" — and it matters far more here than it did on the JVM. An unhandled promise rejection
  * is the characteristic Node production failure: a missing `await`, a `.then()` without a
  * `.catch()`, a fire-and-forget handler. None of it reaches a logger, so no log-bridge
- * architecture can ever see it. Being in-process is the only vantage point that can.
+ * architecture can ever see it.
  */
 export interface HandlerOptions {
   capture: CaptureFn;
-  flush: FlushFn;
-  /** Milliseconds to spend delivering before letting a dying process die. */
-  flushTimeoutMs?: number;
+  /** Must be synchronous — see spool.ts for why nothing else survives. */
+  spool: SpoolFn;
 }
 
 let installed = false;
 
+/**
+ * Uses `uncaughtExceptionMonitor` rather than `uncaughtException`, and that choice is the whole
+ * design.
+ *
+ * Registering an ordinary `uncaughtException` or `unhandledRejection` listener *suppresses Node's
+ * default crash*, which makes the reporter responsible for reproducing it — printing the stack and
+ * exiting 1. That reproduction is wrong in any context where exiting is not the default: inside a
+ * worker thread an uncaught error is supposed to surface on the parent's `error` event, and calling
+ * `process.exit` instead silently swallows it. Measured: the parent saw nothing.
+ *
+ * The monitor variant observes and returns, leaving Node's own handling completely untouched — same
+ * output, same exit code, correct behaviour in workers. It also reports unhandled rejections
+ * through the same callback, with `origin` naming which happened, so there is one path instead of
+ * two.
+ *
+ * The cost is that the process dies immediately afterwards, so delivery has to be synchronous.
+ * That is what the spool is for.
+ */
 export function installHandlers(options: HandlerOptions): void {
   if (installed) return;
   installed = true;
 
-  const flushTimeoutMs = options.flushTimeoutMs ?? 2000;
-
-  // Whether the application already handles these decides whether we are allowed to exit.
-  //
-  // Registering a listener on either event *suppresses Node's default crash*. That would silently
-  // convert a fatal error into a limping process — a far worse bug than anything this library is
-  // meant to catch — so when we are the only listener we reproduce the default ourselves.
-  const hadUncaughtListener = process.listenerCount('uncaughtException') > 0;
-  const hadRejectionListener = process.listenerCount('unhandledRejection') > 0;
-
-  process.on('uncaughtException', (error: Error) => {
-    void finish(error, 'uncaughtException', !hadUncaughtListener);
-  });
-
-  process.on('unhandledRejection', (reason: unknown) => {
-    void finish(reason, 'unhandledRejection', !hadRejectionListener);
-  });
-
-  async function finish(thrown: unknown, mechanism: string, weOwnTheExit: boolean): Promise<void> {
+  process.on('uncaughtExceptionMonitor', (error: Error, origin: string) => {
     try {
-      const captured = options.capture(thrown, mechanism);
-      await withTimeout(options.flush(captured), flushTimeoutMs);
+      options.spool(options.capture(error, origin));
     } catch {
-      // Capture must not be the reason a crash report is lost.
+      // A failure in the reporter must never add a second failure to a process already crashing.
     }
-
-    if (!weOwnTheExit) {
-      return; // the application installed its own handler; its semantics win
-    }
-
-    // Reproduce what Node would have printed and the code it would have exited with.
-    const rendered = thrown instanceof Error ? (thrown.stack ?? thrown.message) : String(thrown);
-    process.stderr.write(`${rendered}\n`);
-    process.exit(1);
-  }
-}
-
-/** Resolves either way; a slow sink must not extend the life of a crashing process. */
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<void> {
-  return new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    promise.then(
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-    );
   });
 }
 

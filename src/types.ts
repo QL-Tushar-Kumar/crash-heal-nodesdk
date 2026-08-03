@@ -112,6 +112,13 @@ export interface SentinelOptions {
   endpoint?: string;
   serviceName?: string;
   serviceVersion?: string;
+  /**
+   * Where crash reports are written so they survive the process.
+   *
+   * Defaults to a directory under the OS temp dir. In a container, point this at a volume that
+   * outlives the container or the crash that killed it is lost on restart.
+   */
+  spoolDir?: string;
   /** Escape hatch for tests and for callers who want to ship the payload themselves. */
   onCapture?: (error: CapturedError) => void;
 }

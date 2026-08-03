@@ -90,6 +90,7 @@ try {
 | `SENTINEL_SERVICE_VERSION` | `0.0.0` | Use the git SHA when you have one |
 | `SENTINEL_APPLICATION_ROOTS` | `process.cwd()` | Comma-separated |
 | `SENTINEL_CAPTURE_UNHANDLED` | `true` | `false` disables the process handlers |
+| `SENTINEL_SPOOL_DIR` | OS temp dir | Where crash reports wait for the next start. **Use a volume that outlives the container.** |
 
 Note there is no equivalent of sentinel-jvm's `SENTINEL_APPLICATIONPACKAGES`. Node gives absolute
 paths, so "not `node_modules`, not `node:`" is a structural test rather than a hand-maintained
@@ -282,10 +283,20 @@ straight to whatever was already installed, leaving `err.stack` byte-identical. 
 hazard is one-directional — a library that installs *after* us and does not delegate will cut us
 out — which is why `--require` matters.
 
-**Crash semantics are preserved.** Registering a listener on `uncaughtException` or
-`unhandledRejection` suppresses Node's default crash. Turning a fatal error into a limping process
-would be a worse bug than anything this catches, so when no other listener exists the default is
-reproduced: print the stack, exit 1.
+**Crash semantics are untouched.** Capture uses `uncaughtExceptionMonitor`, not an
+`uncaughtException` listener. An ordinary listener *suppresses* Node's default crash, making the
+reporter responsible for reproducing it — and that reproduction is wrong wherever exiting is not
+the default. Measured: inside a worker thread, an uncaught error is supposed to surface on the
+parent's `error` event, and calling `process.exit` instead made the parent see nothing at all. The
+monitor observes and returns, so Node's own handling is unchanged: same output, same exit code,
+correct in workers. It reports unhandled rejections through the same callback, with `origin` naming
+which occurred.
+
+**Fatal errors are spooled to disk, synchronously.** The process dies immediately after the monitor
+returns, and an async POST started there never arrives — measured, the receiver gets nothing. So a
+crash report is written with `writeFileSync` before the process ends, and delivered on the next
+start. Point `spoolDir` at a volume that outlives the container, or the crash that killed it is
+lost on restart. Reports are deleted only after delivery succeeds.
 
 **Delivery never throws.** Telemetry that can break the application it observes is worse than no
 telemetry. Every failure path ends in a stderr line.
