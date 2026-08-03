@@ -158,6 +158,48 @@ without a translation layer — and skips `parse/` entirely, since there is no s
 
 ---
 
+## Web frameworks — read this, it is not optional
+
+Process-level handlers miss route errors, because catching route errors is exactly what a web
+framework is for. Measured against real versions:
+
+| | sync throw | async throw | callback throw |
+|---|---|---|---|
+| Express 4 | ✗ framework caught it | ✓ | ✓ |
+| **Express 5** | ✗ | **✗** | ✓ |
+
+Express 5 forwards rejected promises to error middleware too, so on Express 5 the process handlers
+see essentially nothing from your routes.
+
+**One line fixes it**, registered after your routes:
+
+```ts
+import { expressErrorHandler } from 'sentinel-node';
+
+app.use(expressErrorHandler());   // Express 4 and 5, Connect, anything Connect-compatible
+```
+
+It re-throws onward via `next(error)`, so your own error page and status codes are unchanged. It
+also attaches the request context — `http.route` as the *pattern* (`/orders/:id`, stable across
+requests), `http.method`, and `x-request-id`. The query string is dropped deliberately: tokens live
+there and this payload leaves the process.
+
+### Other frameworks
+
+There is nothing per-framework to *implement* — `captureError` is the whole integration surface.
+Each framework just needs telling where its errors surface:
+
+```ts
+// Fastify
+fastify.setErrorHandler((err, req, reply) => { captureError(err, { 'http.route': req.routeOptions.url }); throw err; });
+
+// Koa
+app.on('error', (err, ctx) => captureError(err, { 'http.route': ctx._matchedRoute }));
+
+// NestJS — in an ExceptionFilter
+catch(err: unknown) { captureError(err); throw err; }
+```
+
 ## Relationship to OpenTelemetry
 
 Measured on identical errors against `@opentelemetry/sdk-trace-node` and `span.recordException()`:
