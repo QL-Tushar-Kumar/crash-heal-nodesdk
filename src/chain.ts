@@ -19,9 +19,7 @@ function describe(thrown: unknown): { type: string; message: string; code: strin
       // err.code is Node's real error taxonomy — ECONNREFUSED, ER_DUP_ENTRY, ETIMEDOUT.
       // The JVM has no equivalent, and it is a far better classifier key than matching
       // substrings of an English message that a library may reword at any time.
-      code: typeof (thrown as NodeJS.ErrnoException).code === 'string'
-        ? (thrown as NodeJS.ErrnoException).code!
-        : null,
+      code: normalizeCode((thrown as { code?: unknown }).code),
     };
   }
   if (typeof thrown === 'string') {
@@ -37,6 +35,21 @@ function describe(thrown: unknown): { type: string; message: string; code: strin
     message = '[unserialisable]';
   }
   return { type: 'ThrownValue', message, code: null };
+}
+
+/**
+ * Accepts a numeric error code as readily as a string one.
+ *
+ * Node's own codes are strings — ECONNREFUSED, ER_DUP_ENTRY — but plenty of clients number theirs:
+ * Twilio raises `code: 21211` for an invalid phone number, MongoDB numbers its server errors, and
+ * `errno` is numeric everywhere. Accepting only strings silently discarded the single most
+ * identifying field on those errors, leaving the classifier and the fixer agent with nothing but
+ * prose. Measured against twilio 6.0.2: `code` arrived as `null` before this.
+ */
+function normalizeCode(value: unknown): string | null {
+  if (typeof value === 'string') return value.length > 0 ? value : null;
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return null;
 }
 
 function link(thrown: unknown, suppressed: boolean, options: FrameOptions): ExceptionInfo {

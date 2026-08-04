@@ -92,6 +92,27 @@ test('collapses primitive arrays so a validation path stays readable', () => {
   assert.equal(properties['issues.0.message'], 'Invalid email address');
 });
 
+/**
+ * An absent property is not a value. Stringifying it wrote the literal text "undefined" into the
+ * payload, indistinguishable from a field genuinely holding that string — twilio leaves `status`
+ * and `details` unset on most errors, so this was noise on every one of them.
+ */
+test('skips undefined properties but keeps an explicit null', () => {
+  const error = Object.assign(new Error('api failed'), {
+    status: undefined,
+    details: undefined,
+    parent: null,
+    moreInfo: 'https://example.com/errors/1',
+  });
+
+  const properties = extraProperties(error);
+
+  assert.ok(!('status' in properties), 'an unset property must not appear at all');
+  assert.ok(!('details' in properties));
+  assert.equal(properties.parent, 'null', 'an explicit null is a value — something set it');
+  assert.equal(properties.moreInfo, 'https://example.com/errors/1');
+});
+
 test('omits standard fields already modelled as first-class', () => {
   const properties = extraProperties(new Error('plain'));
   for (const key of ['name', 'message', 'stack', 'cause']) {

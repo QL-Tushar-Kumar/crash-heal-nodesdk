@@ -33,6 +33,28 @@ test('captures err.code as a first-class classifier key', () => {
 });
 
 /**
+ * Node's own codes are strings, but plenty of clients number theirs — Twilio raises `code: 21211`
+ * for an invalid phone number, and MongoDB numbers its server errors. Accepting only strings
+ * silently dropped the most identifying field on those errors. Measured against twilio 6.0.2.
+ */
+test('accepts a numeric error code, as HTTP API clients raise', () => {
+  const twilioShaped = Object.assign(new Error("The 'To' number is not a valid phone number."), {
+    code: 21211,
+    moreInfo: 'https://www.twilio.com/docs/errors/21211',
+  });
+
+  const chain = buildChain(twilioShaped, options);
+  assert.equal(chain[0].code, '21211', 'a numeric code must survive as its string form');
+  assert.equal(chain[0].properties.moreInfo, 'https://www.twilio.com/docs/errors/21211');
+});
+
+test('ignores a code that is neither string nor finite number', () => {
+  for (const code of [undefined, null, {}, NaN, () => {}]) {
+    assert.equal(buildChain(Object.assign(new Error('x'), { code }), options)[0].code, null);
+  }
+});
+
+/**
  * AggregateError members are parallel failures, not a deeper cause. Marking them suppressed keeps
  * them out of root-cause selection — the same defect the JVM path hit when Reactor's
  * OnAssemblyException hijacked the fingerprint.

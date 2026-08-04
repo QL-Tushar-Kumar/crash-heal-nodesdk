@@ -30,8 +30,13 @@ export function extraProperties(thrown: unknown): Record<string, string> {
   const visit = (value: unknown, prefix: string, depth: number): void => {
     if (Object.keys(out).length >= MAX_KEYS) return;
 
-    if (value === null || value === undefined) {
-      out[prefix] = String(value);
+    // An absent property is not a value. Stringifying it wrote the literal text "undefined" into
+    // the payload, which a consumer cannot tell apart from a field that genuinely holds that
+    // string — twilio's RestException leaves `status` and `details` unset on most errors, so this
+    // was two lines of noise on every one of them. An explicit null is kept: something set it.
+    if (value === undefined) return;
+    if (value === null) {
+      out[prefix] = 'null';
       return;
     }
     if (typeof value === 'function') return;
