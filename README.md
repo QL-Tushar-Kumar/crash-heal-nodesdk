@@ -259,21 +259,81 @@ catch(err: unknown) { captureError(err); throw err; }
 worker.on('failed', (job, err) => captureError(err, { 'job.name': job?.name, 'job.id': job?.id }));
 ```
 
+## Logger integrations
+
+A large share of production errors are neither thrown past a route handler nor fatal — they are
+caught and logged. `logger.error(err)` in a `catch` block is invisible to every other capture path
+in this package, so pino and winston get their own.
+
+```ts
+import pino from 'pino';
+import { pinoLogMethod, winstonErrorListener } from 'sentinel-node';
+
+const logger = pino({ hooks: { logMethod: pinoLogMethod() } });   // child loggers inherit it
+
+winstonLogger.on('data', winstonErrorListener());                  // winston 3
+```
+
+Both capture at **error and above** by default — `error`, `fatal`, `crit`, `alert`, `emerg`, so
+winston's npm and syslog scales and pino's numeric one are all covered. Adjust with
+`pinoLogMethod({ minimumLevel: 40 })` or `winstonErrorListener({ levels: ['warn', 'error'] })`.
+
+Each capture carries `log.level`, `log.logger` and `log.message`, so the fixer agent sees the
+sentence the developer wrote next to the failure — "charging the customer failed" is intent that no
+stack frame conveys.
+
+**Only real `Error` objects are captured.** Both integrations look at the logged value, then at its
+`err` / `error` / `exception` property, then (winston) at the splat arguments. A log line with no
+error attached is a log line, not a defect, and is left alone.
+
+That restriction has one sharp edge worth knowing. winston's `data` event fires *after* the logger's
+format runs, and `format.errors({ stack: true })` replaces the `Error` with a plain object carrying
+only `message` and a `stack` string — measured on winston 3.19, own keys exactly
+`['level','message','stack']`. Under that format, `logger.error(err)` cannot be captured, and the
+first occurrence prints a one-time warning. Both meta forms survive it:
+
+```ts
+logger.error('charging the customer failed', err);      // ✅ always works
+logger.error('charging the customer failed', { err });  // ✅ always works
+logger.error(err);                                      // ⚠️ lost under format.errors
+```
+
+Nothing is fabricated to paper over it. Frames come from V8 CallSites captured when the `Error` was
+constructed, so building a substitute from the formatted stack string would attach frames pointing
+into this package — sending a fixer agent to open `src/integrations/logger.ts` instead of the
+defect. Reporting nothing is the honest failure; reporting the wrong file is not.
+
+pino uses the `logMethod` hook rather than a destination stream because a stream receives serialised
+JSON, by which point the `Error` is text and `err.cause` — what sentinel fingerprints on — is gone.
+The hook sits in front of the log call, so `method.apply` runs unconditionally: capture can never
+suppress a log line.
+
+One consequence of adding these: an error that reaches a route handler *and* gets logged is captured
+twice. sentinel dedupes on the fingerprint, so this is one claim and one webhook with `occurrences`
+counted twice — visible in `/quality`, harmless to the agent.
+
 ## Adding an integration
 
 Integrations live in [`src/integrations/`](src/integrations/) and are deliberately mechanical —
 read the framework's error hook, pull context from its request object, hand both to `captureError`.
 Two rules hold for all of them:
 
-**1. Observe, never intervene.** Prefer whichever hook does not own the response — Fastify's
+**1. Observe, never intervene.** Prefer whichever hook does not own the outcome — Fastify's
 `onError` rather than `setErrorHandler`, because the latter *replaces* the application's error
-response. Where no such hook exists (Express), forward the error onward exactly as received. An
-error reporter that changes what the application does about an error is a worse bug than the one it
-was installed to find.
+response. Where no such hook exists, forward onward exactly as received: the error to Express's
+`next`, the arguments to pino's `method`, and outside the guarded block so a failure in capture
+cannot suppress them. An error reporter that changes what the application does about an error is a
+worse bug than the one it was installed to find.
 
-**2. Build context with `httpContext()`, never by hand.** It strips the query string, and that is a
-security control rather than tidiness — tokens live there and this payload leaves the process. A
-control re-implemented in five files is one that will eventually be missing from one of them.
+**2. Build context with `httpContext()` or `logContext()`, never by hand.** The first strips the
+query string, and that is a security control rather than tidiness — tokens live there and this
+payload leaves the process. A control re-implemented in five files is one that will eventually be
+missing from one of them.
+
+**3. Never manufacture an `Error`.** Frames come from V8 CallSites captured at construction, so an
+`Error` built inside an integration carries frames pointing at the integration. Where the real one
+cannot be recovered — see the `format.errors` case in [`winston.ts`](src/integrations/winston.ts) —
+capture nothing and say so once.
 
 A complete integration is about thirty lines:
 
@@ -411,7 +471,7 @@ telemetry. Every failure path ends in a stderr line.
 
 v0.1.0. Capture, chain walking, source mapping, error properties, code frames, package attribution,
 async-frame marking, the crash spool and HTTP JSON delivery are implemented and tested
-(`npm test`, 55 tests).
+(`npm test`, 69 tests). Integrations: Express, Fastify, Koa, pino, winston.
 
 Verified end to end on Node 24 — a TypeScript app with an unhandled rejection delivers:
 

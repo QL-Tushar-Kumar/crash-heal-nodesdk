@@ -13,7 +13,13 @@ export {
   fastifyOnError,
   koaErrorListener,
   httpContext,
+  logContext,
+  pinoLogMethod,
+  winstonErrorListener,
+  resetLoggerWarning,
   type HttpContextInput,
+  type PinoOptions,
+  type WinstonOptions,
 } from './integrations';
 
 interface Runtime {
