@@ -43,6 +43,16 @@ export interface Frame {
   native: boolean;
   /** True when the position was resolved through a source map (i.e. .ts rather than .js). */
   sourceMapped: boolean;
+  /**
+   * True when V8 recovered this frame by linking across an `await` rather than from the live stack.
+   *
+   * Such frames are present or absent according to how the *caller* was written, not according to
+   * what failed. `return await f()` gives V8 an await point to link and the caller frames appear;
+   * a bare `return f()` has none and they do not. The same defect therefore arrives with a
+   * different frame list depending on call style, so these are excluded from the fingerprint —
+   * see the Java-side Fingerprinter. They are kept in the report, where the extra context helps.
+   */
+  async: boolean;
   /** Populated for application frames only. */
   codeFrame: CodeFrame | null;
   /**

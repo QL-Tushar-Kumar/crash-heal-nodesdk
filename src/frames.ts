@@ -17,6 +17,12 @@ interface CallSite {
   getLineNumber(): number | null;
   getColumnNumber(): number | null;
   isNative(): boolean;
+  /**
+   * Optional because it is a V8 extension rather than part of the informal CallSite contract every
+   * embedding implements. Node has had it since 12, well below this package's floor of 20, but a
+   * missing implementation must degrade to "not async" rather than throw.
+   */
+  isAsync?(): boolean;
   toString(): string;
 }
 
@@ -232,6 +238,7 @@ export function toFrame(site: CallSite, options: FrameOptions): Frame {
     applicationCode,
     native,
     sourceMapped,
+    async: typeof site.isAsync === 'function' ? site.isAsync() : false,
     codeFrame,
     package: !applicationCode && rawFile ? packageFor(rawFile) : null,
   };
