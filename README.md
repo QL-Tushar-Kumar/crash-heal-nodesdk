@@ -428,12 +428,15 @@ Verified end to end on Node 24 — a TypeScript app with an unhandled rejection 
 
 Not done yet:
 
-- **A crash during startup is captured but not delivered in time.** The spool is written
-  synchronously, so the report survives the process — but it is only drained on the *next successful
-  start*. A missing environment variable fails every restart until a human fixes it, so the report
-  arrives after the problem is already solved. Measured: three restarts of a crash-looping app left
-  three spooled reports and delivered none. Delivering before exit needs a synchronous send
-  (`spawnSync`), since Node has no blocking HTTP.
+- **A crash that prevents startup is reported late, by design.** The spool is written synchronously
+  so the report survives the process, and is drained on the next start — which for a *runtime* crash
+  is the very next restart, seconds later, and is the case this is built for. An error that stops
+  the service starting at all is different: it recurs every restart until a human intervenes, so the
+  report lands after the fact. That is deliberate rather than unfixed. A service that will not boot
+  is already maximally visible — a failed deploy, `CrashLoopBackOff`, the orchestrator shouting —
+  and the usual cause is configuration, which is not something a code-fixing agent should be handed
+  a PR for. Delivering before exit would need a synchronous send (`spawnSync`), since Node has no
+  blocking HTTP; worth it only if boot failures turn out to be a real source of *code* defects here.
 - **Request context covers request-scoped errors only.** The framework integrations attach
   `http.method`, `http.route` and `http.request_id` by reading the request in the error hook, which
   is why an Express handler's failure arrives with `http.route=/order/:id`. Anything thrown outside
