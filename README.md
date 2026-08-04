@@ -122,6 +122,7 @@ exist here.
           { "method": "loadConfig", "declaringClass": null,
             "file": "src/config.ts", "line": 7, "column": 15,
             "applicationCode": true, "native": false, "sourceMapped": true,
+            "async": false,
             "package": null,
             "codeFrame": {
               "start": 4, "target": 7,
@@ -135,7 +136,7 @@ exist here.
 }
 ```
 
-Four fields carry most of the value for a fixer agent, and three of them have no JVM equivalent:
+Five fields carry most of the value for a fixer agent, and four of them have no JVM equivalent:
 
 **`properties`** — every non-standard own property of the error, flattened to dotted keys. This is
 the largest difference from the JVM. A Java exception is only `(type, message, cause, stack)`; a
@@ -143,6 +144,15 @@ Node error is an ordinary object, and the ecosystem hangs the actionable detail 
 ENOENT, `address`/`port` on ECONNREFUSED, `constraint`/`table` on a pg violation, `issues` on a Zod
 failure. It is captured generically rather than per-library, so a library this code has never heard
 of still produces useful output.
+
+**`async`** — V8's `CallSite.isAsync()`: this frame was reconstructed by linking across an `await`
+rather than walked off the live stack. It matters because such frames appear or vanish according to
+how the *caller* was written, not according to what failed — `return await f()` gives V8 an await
+point to link and the caller chain appears, a bare `return f()` has none and it does not. Measured on
+Node 24, one defect reached through `await`, bare `return`, `.then`, `.catch`-and-rethrow,
+`Promise.all` and `setTimeout` produced four different frame lists, which without this flag is four
+fingerprints and four claims for one bug. Sentinel excludes flagged frames from the fingerprint and
+keeps them in the report, where the fuller call path is worth reading.
 
 **`codeFrame`** — the source around the throw site, on application frames only. Not merely a
 convenience over cloning the repo: the deployed build and repository HEAD routinely differ, and
@@ -399,8 +409,9 @@ telemetry. Every failure path ends in a stderr line.
 
 ## Status
 
-v0.1.0. Capture, chain walking, source mapping, error properties, code frames, package attribution
-and HTTP JSON delivery are implemented and tested (`npm test`, 19 tests).
+v0.1.0. Capture, chain walking, source mapping, error properties, code frames, package attribution,
+async-frame marking, the crash spool and HTTP JSON delivery are implemented and tested
+(`npm test`, 57 tests).
 
 Verified end to end on Node 24 — a TypeScript app with an unhandled rejection delivers:
 
