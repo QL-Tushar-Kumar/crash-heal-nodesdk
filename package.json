@@ -9,14 +9,15 @@
     ".": "./dist/src/index.js",
     "./register": "./dist/src/register.js"
   },
-  "files": ["dist"],
+  "files": ["dist/src"],
   "engines": {
     "node": ">=20"
   },
   "scripts": {
     "build": "tsc",
     "test": "npm run build && node --enable-source-maps --test dist/test/*.test.js",
-    "clean": "rm -rf dist"
+    "clean": "rm -rf dist",
+    "prepack": "npm run clean && npm run build"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
