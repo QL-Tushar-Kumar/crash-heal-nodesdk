@@ -87,9 +87,15 @@ export function build(
   };
 }
 
-async function deliver(error: CapturedError): Promise<void> {
+/** @returns whether sentinel accepted it — the spool needs this to know what it may delete. */
+async function deliver(error: CapturedError): Promise<boolean> {
   runtime?.onCapture?.(error);
-  await runtime?.transport?.send(error);
+  // No endpoint configured: capture still runs and onCapture has already fired, so there is nothing
+  // left to retry. Reporting failure would spool forever against a sink that does not exist.
+  if (!runtime?.transport) {
+    return true;
+  }
+  return runtime.transport.send(error);
 }
 
 /**
@@ -108,7 +114,9 @@ export function captureError(
     process.stderr.write('[sentinel] captureError called before init(); dropping\n');
     return Promise.resolve();
   }
-  return deliver(build(thrown, 'handled', context));
+  // The delivery result is deliberately not surfaced: a caller in a catch block has nothing useful
+  // to do with it, and the spool is the only thing that acts on a failed send.
+  return deliver(build(thrown, 'handled', context)).then(() => undefined);
 }
 
 /** The link that gets fingerprinted, for callers that want to inspect it. */

@@ -42,7 +42,7 @@ test('drains, delivers and removes', async () => {
 });
 
 /** A sentinel still down when the app restarts must not cost us the crash that took it down. */
-test('keeps the report when delivery fails', async () => {
+test('keeps the report when delivery throws', async () => {
   const dir = scratch();
   spool(dir, sample);
 
@@ -50,6 +50,52 @@ test('keeps the report when delivery fails', async () => {
 
   assert.equal(count, 0);
   assert.equal(readdirSync(dir).length, 1, 'deleting here would destroy evidence nobody has seen');
+});
+
+/**
+ * The case above never happens in production, which is why this one has to exist.
+ *
+ * HttpTransport.send is contractually forbidden from rejecting — telemetry must not be able to
+ * break the service it observes — so a real failed delivery is a resolved promise, not a thrown
+ * error. Treating resolution as success meant every spooled crash was deleted on the next start
+ * whether or not sentinel was reachable, and counted as delivered: total silent loss of exactly the
+ * reports the spool exists for.
+ */
+test('keeps the report when delivery resolves false, as the real transport does', async () => {
+  const dir = scratch();
+  spool(dir, sample);
+
+  const count = await drain(dir, async () => false);
+
+  assert.equal(count, 0, 'an unaccepted report must not be counted as delivered');
+  assert.equal(readdirSync(dir).length, 1, 'the report has to survive for the next start');
+});
+
+test('removes the report once delivery is confirmed', async () => {
+  const dir = scratch();
+  spool(dir, sample);
+
+  const count = await drain(dir, async () => true);
+
+  assert.equal(count, 1);
+  assert.equal(readdirSync(dir).length, 0);
+});
+
+/** Retries have to be unbounded in practice: sentinel may be down for a whole deploy window. */
+test('a report survives repeated failed drains and still arrives', async () => {
+  const dir = scratch();
+  spool(dir, sample);
+
+  await drain(dir, async () => false);
+  await drain(dir, async () => false);
+  assert.equal(readdirSync(dir).length, 1, 'still held after two failed attempts');
+
+  const delivered: number[] = [];
+  const count = await drain(dir, async () => { delivered.push(1); return true; });
+
+  assert.equal(count, 1);
+  assert.equal(delivered.length, 1, 'delivered exactly once, not once per earlier attempt');
+  assert.equal(readdirSync(dir).length, 0);
 });
 
 test('leaves a malformed file alone rather than throwing', async () => {

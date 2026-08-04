@@ -35,12 +35,18 @@ export function spool(dir: string, error: CapturedError): void {
 }
 
 /**
- * Delivers anything left by a previous run, then removes it.
+ * Delivers anything left by a previous run, and removes only what was actually accepted.
  *
- * Called once at startup. A report is deleted only after `send` resolves, so a sentinel that is
- * still down when the app restarts does not lose the crash that took it down.
+ * Called once at startup. Delivery has to report an explicit success rather than merely resolve:
+ * the transport is contractually forbidden from rejecting — telemetry must not be able to break its
+ * host — so awaiting it says nothing about whether anything arrived. Treating resolution as success
+ * deleted every spooled crash on the following start whether or not sentinel was reachable, and
+ * logged them as delivered, destroying precisely the reports this file exists to protect.
  */
-export async function drain(dir: string, send: (error: CapturedError) => Promise<void>): Promise<number> {
+export async function drain(
+  dir: string,
+  send: (error: CapturedError) => Promise<boolean | void>,
+): Promise<number> {
   let delivered = 0;
   let entries: string[];
   try {
@@ -53,12 +59,13 @@ export async function drain(dir: string, send: (error: CapturedError) => Promise
     const path = join(dir, entry);
     try {
       const error = JSON.parse(readFileSync(path, 'utf8')) as CapturedError;
-      await send(error);
+      if ((await send(error)) === false) {
+        continue; // still unreachable — keep it for the next start
+      }
       rmSync(path, { force: true });
       delivered++;
     } catch {
-      // Malformed file, or the sink is still unreachable. Leave it for the next start rather than
-      // deleting evidence of a crash nobody has seen yet.
+      // Malformed file. Left in place rather than deleting evidence of a crash nobody has seen.
     }
   }
   return delivered;

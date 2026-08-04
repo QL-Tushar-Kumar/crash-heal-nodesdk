@@ -8,7 +8,14 @@ import type { CapturedError } from './types';
  * client is a bad way to find that out. Node's built-in fetch covers it.
  */
 export interface Transport {
-  send(error: CapturedError): Promise<void>;
+  /**
+   * Never rejects. Resolves true when the payload was accepted, false otherwise.
+   *
+   * Live capture ignores the result — there is nothing useful to do about a failed send while the
+   * process is running. The crash spool depends on it: it deletes a report only once delivery is
+   * confirmed, and a transport that cannot say "no" leaves it deleting undelivered crashes.
+   */
+  send(error: CapturedError): Promise<boolean>;
 }
 
 export interface HttpTransportOptions {
@@ -46,13 +53,13 @@ export class HttpTransport implements Transport {
   }
 
   /**
-   * Never rejects.
+   * Never rejects; reports the outcome instead.
    *
    * Telemetry that can break the application it observes is worse than no telemetry. A sentinel
    * outage, a DNS failure or a hung socket has to be invisible to the caller, so every failure
-   * path here ends in a stderr line and nothing else.
+   * path here ends in a stderr line and a `false`.
    */
-  async send(error: CapturedError): Promise<void> {
+  async send(error: CapturedError): Promise<boolean> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
@@ -83,11 +90,15 @@ export class HttpTransport implements Transport {
       // precisely the failure an error reporter must not have.
       if (!response.ok) {
         process.stderr.write(`[sentinel] endpoint returned ${response.status} ${response.statusText}\n`);
-      } else if (process.env.SENTINEL_DEBUG === 'true') {
+        return false;
+      }
+      if (process.env.SENTINEL_DEBUG === 'true') {
         process.stderr.write(`[sentinel] delivered ${response.status} to ${this.endpoint}\n`);
       }
+      return true;
     } catch (sendError) {
       process.stderr.write(`[sentinel] delivery failed: ${(sendError as Error).message}\n`);
+      return false;
     } finally {
       clearTimeout(timer);
     }
