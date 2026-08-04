@@ -428,14 +428,31 @@ Verified end to end on Node 24 — a TypeScript app with an unhandled rejection 
 
 Not done yet:
 
-- **Sentinel needs a `/v1/errors` endpoint** to receive this. Its current ingest is OTLP protobuf at
-  `/v1/logs`; structured frames should bypass `parse/` and go straight to the fingerprinter.
-- **No request context.** `AsyncLocalStorage` survives `await` and would let an error carry its
-  route, method and request id — how to *reproduce* the defect. This is the next-largest gain and
-  it needs a few lines of middleware in the app.
+- **A crash during startup is captured but not delivered in time.** The spool is written
+  synchronously, so the report survives the process — but it is only drained on the *next successful
+  start*. A missing environment variable fails every restart until a human fixes it, so the report
+  arrives after the problem is already solved. Measured: three restarts of a crash-looping app left
+  three spooled reports and delivered none. Delivering before exit needs a synchronous send
+  (`spawnSync`), since Node has no blocking HTTP.
+- **Request context covers request-scoped errors only.** The framework integrations attach
+  `http.method`, `http.route` and `http.request_id` by reading the request in the error hook, which
+  is why an Express handler's failure arrives with `http.route=/order/:id`. Anything thrown outside
+  a handler — a timer, a queue consumer, a background job — carries none of it. `AsyncLocalStorage`
+  survives `await` and would close that gap; the middleware form cannot.
 - **No `trace_id` correlation.** If the service already runs OTel for traces, read the active span
   from `@opentelemetry/api` and attach it.
 - **No batching.** One POST per error. Fine at current volume, and sentinel deduplicates on
   arrival, but a crash loop will be chatty.
-- **Node classifier rules** — `ECONNREFUSED` → DEPENDENCY, `ER_DUP_ENTRY` → DATA, and so on — live
-  server-side and are not written yet.
+- **`Promise.any` groups badly.** Its `AggregateError` carries no application frames of its own, and
+  root-cause selection picks it over the suppressed members, so every `Promise.any` failure in a
+  service collapses under `"All promises were rejected"` regardless of what actually broke. An
+  over-merge, which is the direction where the second defect is never reported at all.
+- **Cross-realm errors degrade to nothing.** Chain building tests `instanceof Error`, which is false
+  for an error created in another realm — a `vm` context, and therefore Jest's module registry.
+  Measured: such an error yields `type=ThrownValue`, no `code`, no frames, no properties, so it has
+  no usable fingerprint and cannot be classified. `Error.isError` is the fix and is available on
+  Node 20+.
+
+Done since this list was first written, and no longer gaps: the `/v1/errors` endpoint (structured
+frames bypass `parse/` entirely), and the server-side Node classifier rules (`ECONNREFUSED` →
+DEPENDENCY, `ER_DUP_ENTRY` → DATA, `ETIMEDOUT` → DEPENDENCY, and the rest, overridable in config).
