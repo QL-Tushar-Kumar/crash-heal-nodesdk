@@ -15,7 +15,7 @@
   },
   "scripts": {
     "build": "tsc",
-    "test": "npm run build && node --enable-source-maps --test dist/test/*.test.js",
+    "test": "npm run clean && npm run build && node --enable-source-maps --test dist/test/*.test.js",
     "clean": "rm -rf dist",
     "prepack": "npm run clean && npm run build"
   },

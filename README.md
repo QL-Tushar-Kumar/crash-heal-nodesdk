@@ -411,7 +411,7 @@ telemetry. Every failure path ends in a stderr line.
 
 v0.1.0. Capture, chain walking, source mapping, error properties, code frames, package attribution,
 async-frame marking, the crash spool and HTTP JSON delivery are implemented and tested
-(`npm test`, 57 tests).
+(`npm test`, 55 tests).
 
 Verified end to end on Node 24 — a TypeScript app with an unhandled rejection delivers:
 
