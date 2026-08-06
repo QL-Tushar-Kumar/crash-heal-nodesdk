@@ -64,11 +64,14 @@ export function init(options: CrashHealOptions = {}): void {
     transport: options.webhookUrl
       ? new HttpTransport({
           webhookUrl: options.webhookUrl,
+          apiKey: options.apiKey,
           serviceName: options.serviceName ?? 'unknown-service',
           serviceVersion: options.serviceVersion ?? '0.0.0',
           commit: options.commit,
           branch: options.branch,
           repository: options.repository,
+          repoName: options.repoName,
+          repoOwner: options.repoOwner,
           environment: options.environment,
         })
       : null,

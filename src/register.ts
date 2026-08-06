@@ -14,11 +14,15 @@ import { init } from './index';
 
 init({
   webhookUrl: process.env.CRASH_HEAL_WEBHOOK_URL,
+  apiKey: process.env.CRASH_HEAL_API_KEY,
   serviceName: process.env.CRASH_HEAL_SERVICE_NAME,
   serviceVersion: process.env.CRASH_HEAL_SERVICE_VERSION,
   commit: process.env.CRASH_HEAL_COMMIT || process.env.GIT_COMMIT,
   branch: branchFromEnv(),
   repository: process.env.CRASH_HEAL_REPOSITORY,
+  // Only needed when `repository` isn't a GitHub URL the transport can parse itself.
+  repoName: process.env.CRASH_HEAL_REPO_NAME,
+  repoOwner: process.env.CRASH_HEAL_REPO_OWNER,
   environment: process.env.CRASH_HEAL_ENVIRONMENT,
   applicationRoots: process.env.CRASH_HEAL_APPLICATION_ROOTS
     ? process.env.CRASH_HEAL_APPLICATION_ROOTS.split(',').map((root) => root.trim())

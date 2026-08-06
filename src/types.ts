@@ -137,8 +137,18 @@ export interface CrashHealOptions {
   includeCodeFrames?: boolean;
   /** The webhook URL to POST reports to. When unset, capture still works and onCapture still fires. */
   webhookUrl?: string;
+  /** `X-Api-Key` header the receiver expects, typically `<projectId>.<secret>`. */
+  apiKey?: string;
   serviceName?: string;
   serviceVersion?: string;
+  /**
+   * Identifies which repository this service is, for ingest APIs that key on repo rather than (or
+   * in addition to) service name. Falls back to parsing `owner/name` out of `repository` when it's
+   * a GitHub URL — a service that already sets `repository` needs nothing extra. Set explicitly
+   * for GitLab, Bitbucket, or a self-hosted repo, which the parser cannot recognise.
+   */
+  repoName?: string;
+  repoOwner?: string;
   /**
    * The git SHA of the running build. Key the receiver's claim on it: that is what makes a fix
    * verifiable — a SHA identifies exactly the code that failed, where a version like `1.0.0` may

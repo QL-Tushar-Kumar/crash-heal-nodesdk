@@ -65,8 +65,9 @@ npm install crash-heal-nodesdk
 ```bash
 NODE_OPTIONS="--enable-source-maps --require crash-heal-nodesdk/register" \
 CRASH_HEAL_WEBHOOK_URL=https://your-webhook \
+CRASH_HEAL_API_KEY=<projectId>.<secret> \
 CRASH_HEAL_SERVICE_NAME=orders-api \
-CRASH_HEAL_SERVICE_VERSION=2.1.0 \
+CRASH_HEAL_REPOSITORY=https://github.com/you/orders-api \
 node dist/app.js
 ```
 
@@ -106,11 +107,13 @@ try {
 | Variable | Default | Notes |
 |---|---|---|
 | `CRASH_HEAL_WEBHOOK_URL` | — | The webhook URL reports are POSTed to. Unset means capture-only, no delivery |
+| `CRASH_HEAL_API_KEY` | — | Sent as `X-Api-Key`. Omitted from the request when unset |
 | `CRASH_HEAL_SERVICE_NAME` | `unknown-service` | |
 | `CRASH_HEAL_SERVICE_VERSION` | `0.0.0` | |
+| `CRASH_HEAL_REPOSITORY` | — | What the fixer agent clones. Also where `repoName`/`repoOwner` are parsed from, for a GitHub URL |
+| `CRASH_HEAL_REPO_NAME`, `CRASH_HEAL_REPO_OWNER` | parsed from `CRASH_HEAL_REPOSITORY` | Set explicitly when the remote isn't GitHub, or isn't a URL the parser recognises |
 | `CRASH_HEAL_COMMIT` | `GIT_COMMIT` | Git SHA of the running build. See **Provenance** below. |
 | `CRASH_HEAL_BRANCH` | `BRANCH_NAME`, `GIT_BRANCH` | Branch the build came from |
-| `CRASH_HEAL_REPOSITORY` | — | What the fixer agent clones |
 | `CRASH_HEAL_ENVIRONMENT` | — | `production`, `staging`, … |
 | `CRASH_HEAL_APPLICATION_ROOTS` | `process.cwd()` | Comma-separated. Application paths are reported relative to these. |
 | `CRASH_HEAL_CAPTURE_UNHANDLED` | `true` | `false` disables the process handlers |
@@ -118,22 +121,34 @@ try {
 
 ### Provenance — where a fix branch gets cut from
 
-Three fields answer "which code is this, and where do I branch from":
+These fields answer "which code is this, and where do I branch from" — sent both flattened at the
+top level, for a receiver whose ingest API expects exactly that, and nested under `service`, which
+is where this library has always put them:
 
 ```jsonc
-"service": {
-  "name": "orders-api", "version": "2.1.0",
-  "repository": "https://github.com/you/orders-api",
-  "commit": "9f2c4a1e8b7d6035f1a2b3c4d5e6f7089a0b1c2d",
-  "branch": "main",
-  "instance": "orders-api-7d4f9c8b5-x2kqp"      // pod name; HOSTNAME by default
+{
+  "repoName": "orders-api", "repoOwner": "you",
+  "commitHash": "9f2c4a1e8b7d6035f1a2b3c4d5e6f7089a0b1c2d",
+  "branchName": "main",
+
+  "service": {
+    "name": "orders-api", "version": "2.1.0",
+    "repository": "https://github.com/you/orders-api",
+    "commit": "9f2c4a1e8b7d6035f1a2b3c4d5e6f7089a0b1c2d",
+    "branch": "main",
+    "instance": "orders-api-7d4f9c8b5-x2kqp"      // pod name; HOSTNAME by default
+  }
 }
 ```
+
+`repoName`/`repoOwner` are parsed out of `CRASH_HEAL_REPOSITORY` when it's a GitHub URL — set
+`CRASH_HEAL_REPO_NAME`/`CRASH_HEAL_REPO_OWNER` directly for anything the parser doesn't recognise
+(GitLab, Bitbucket, a self-hosted remote).
 
 **The commit is the load-bearing one.** By the time an agent reacts, the branch head has usually
 moved — branching from the head means fixing code that is not what crashed, against line numbers
 that no longer match the frames in the report. Check out the SHA, cut the fix branch from there,
-target the PR at `branch`.
+target the PR at `branchName`/`branch`.
 
 Set them from whatever your pipeline exports. Jenkins:
 
@@ -166,21 +181,36 @@ exist here.
 
 ## What gets sent
 
+The built-in HTTP transport POSTs a payload that is the union of two shapes, not a choice between
+them: the flat, single-exception fields a typical ingest API expects, and the full structured
+capture this library has always produced. A receiver that only reads the first half loses nothing
+by ignoring the rest.
+
 ```jsonc
 {
+  // Flat, single-exception fields — what a typical ingest API wants.
+  "repoName": "orders-api", "repoOwner": "you",
+  "errorMessage": "ENOENT: no such file or directory, open '/app/config/production.json'",
+  "exceptionType": "Error",
+  "stackTrace": [                          // innermost (crash location) first
+    { "fileName": "src/config.ts", "lineNumber": 7, "functionName": "loadConfig" }
+  ],
+  "rawTrace": "Error: order-service failed to start\nCaused by: Error: ENOENT: …\n    at loadConfig (src/config.ts:7)",
+  "occurredAt": "2026-08-03T…",
+  "commitHash": "9f2c4a1e8b7d6035f1a2b3c4d5e6f7089a0b1c2d",
+  "branchName": "main",
+
+  // Everything this library captures beyond that. Kept rather than dropped: an unknown field
+  // costs nothing to ignore, and this is the only place some of it is ever recorded.
   "service": { "name": "orders-api", "version": "2.1.0" },
   "runtime": { "language": "nodejs", "version": "v24.12.0", "pid": 4711 },
-
-  // The grouping key, and what the in-process gate saw before letting this one through. Also sent
-  // as the `x-crash-heal-fingerprint` header, so a receiver can dedup without reading the body.
   "fingerprint": "aac734ec6c4e31ca",
   "fingerprintInputs": ["Error", "Order <NUM> not found", "src/orders.js#loadOrder:41"],
   "dedup": { "occurrences": 1, "suppressed": 0, "firstSeen": "…", "lastSeen": "…" },
-
   "error": {
     "mechanism": "unhandledRejection",       // | uncaughtException | handled
     "timestamp": "2026-08-03T…",
-    "chain": [                               // outermost first
+    "chain": [                               // outermost first, full detail on every link
       { "type": "Error", "message": "order-service failed to start",
         "code": null, "properties": {}, "suppressed": false, "frames": [ /* … */ ] },
       { "type": "Error", "message": "ENOENT: no such file or directory, open '/app/config/production.json'",
@@ -191,13 +221,10 @@ exist here.
           { "method": "loadConfig", "declaringClass": null,
             "file": "src/config.ts", "line": 7, "column": 15,
             "applicationCode": true, "native": false, "sourceMapped": true,
-            "async": false,
-            "package": null,
-            "codeFrame": {
-              "start": 4, "target": 7,
+            "async": false, "package": null,
+            "codeFrame": { "start": 4, "target": 7,
               "lines": ["", "function loadConfig(): Config {", "  // …",
-                        "  const raw = readFileSync('/app/config/production.json', 'utf8');", "…"]
-            } }
+                        "  const raw = readFileSync('/app/config/production.json', 'utf8');", "…"] } }
         ] }
     ],
     "context": { "orderId": "88213" }
@@ -205,7 +232,20 @@ exist here.
 }
 ```
 
-Five fields carry most of the value for a fixer agent, and four of them have no JVM equivalent:
+`errorMessage`/`exceptionType`/`stackTrace` describe the **root cause** — the same link the
+fingerprint is built on — since a typical ingest API has one slot for one exception, not a chain.
+The full chain is still there twice over: as text in `rawTrace` (`printStackTrace()`-style,
+`Caused by:` and all) and structured in `error.chain`, for whoever wants to parse rather than read
+it. `X-Api-Key` carries `CRASH_HEAL_API_KEY` as a header rather than a body field.
+
+`dedup.suppressed` is what lets a receiver that reads it reconstruct true occurrence volume rather
+than just counting reports: `1 + suppressed` recovers what a cooldown caught and dropped in-process
+between this report and the last one — see [`demo/receiver.js`](demo/receiver.js) for it done in
+practice. `fingerprint` is the grouping key this library already computed; a receiver that computes
+its own key server-side can ignore it, or use it directly and skip recomputing one.
+
+Everything under `error.chain` is the full structured capture. Five fields carry most of that
+value, and four of them have no JVM equivalent:
 
 **`properties`** — every non-standard own property of the error, flattened to dotted keys. This is
 the largest difference from the JVM. A Java exception is only `(type, message, cause, stack)`; a
@@ -621,9 +661,9 @@ telemetry. Every failure path ends in a stderr line.
 
 ## Status
 
-v0.1.0. Capture, chain walking, source mapping, error properties, code frames, package attribution,
+Capture, chain walking, source mapping, error properties, code frames, package attribution,
 async-frame marking, fingerprinting, in-process deduplication, the crash spool and HTTP JSON
-delivery are implemented and tested (`npm test`, 99 tests). Integrations: Express, Fastify, Koa,
+delivery are implemented and tested (`npm test`, 109 tests). Integrations: Express, Fastify, Koa,
 pino, winston.
 
 Verified end to end on Node 24 — a TypeScript app with an unhandled rejection delivers:

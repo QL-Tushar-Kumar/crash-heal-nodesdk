@@ -16,7 +16,8 @@ hit() {
   printf '  %-38s -> %s\n' "$1" "$status"
 }
 
-# Total occurrences the receiver has been told about, across every claim.
+# Total POSTs the receiver has accepted, across every claim — not occurrenceCount, which now
+# reconstructs true volume (1 + dedup.suppressed) rather than counting reports.
 received() {
   curl -s "$RECEIVER/errors" | python3 -c "
 import json, sys
@@ -57,11 +58,15 @@ bold "What the pod decided to send"
 printf '  %s errors happened in the application\n' 15
 printf '  %s reports left the pod\n' "$((AFTER - BEFORE))"
 echo "  the rest were counted and dropped in-process — no server involved"
+echo
+echo "  The bare ingest API has no field for 'and N more suppressed since last report', so a"
+echo "  receiver that only reads repoName/errorMessage/stackTrace/… would only ever learn a"
+echo "  report arrived, never the volume behind it. This SDK still sends dedup.suppressed"
+echo "  alongside those fields, so a receiver that reads it can reconstruct the true count —"
+echo "  see occurrenceCount below, which does exactly that."
 
-bold "5. The volume is counted, not lost"
-echo "   The first report is sent when exactly one occurrence has happened, so it says x1."
-echo "   The other eleven are counted in the pod and travel on the next report, once the"
-echo "   cooldown (CRASH_HEAL_DEDUP_COOLDOWN_MS, 10s here) elapses."
+bold "5. A still-firing defect is re-reported once the cooldown elapses"
+echo "   CRASH_HEAL_DEDUP_COOLDOWN_MS is 10s here; the default is 15 minutes."
 sleep 11
 hit "/orders/9013"
 sleep 2
@@ -72,19 +77,24 @@ import json, sys
 claims = json.load(sys.stdin)
 if not claims:
     print('  nothing yet — is the receiver running?'); raise SystemExit
-print(f\"  {'FINGERPRINT':<18} {'N':>4} {'PODS':>5}  {'ROOT CAUSE':<26} WHERE\")
-print('  ' + '-' * 92)
-for c in sorted(claims, key=lambda c: -c['occurrences']):
-    print(f\"  {c['fingerprint']:<18} {c['occurrences']:>4} {len(c['pods']):>5}  \"
-          f\"{c['rootCause'][:25]:<26} {c['where']}\")
+print(f\"  {'KEY':<18} {'N':>4} {'SRC':>4}  {'EXCEPTION':<20} WHERE\")
+print('  ' + '-' * 90)
+for c in sorted(claims, key=lambda c: -c['occurrenceCount']):
+    top = c['stackTrace'][0] if c['stackTrace'] else {}
+    where = f\"{top.get('fileName','?')}:{top.get('lineNumber','?')}\"
+    print(f\"  {c['key']:<18} {c['occurrenceCount']:>4} {len(c['sources']):>4}  \"
+          f\"{(c['exceptionType'] or '?')[:19]:<20} {where}\")
 print()
-print(f\"  {sum(c['occurrences'] for c in claims)} occurrences accounted for, \"
+print(f\"  {sum(c['occurrenceCount'] for c in claims)} occurrences accounted for, \"
       f\"delivered in {sum(c['reports'] for c in claims)} reports, \"
       f\"grouped into {len(claims)} defects\")
+print(\"  N is occurrenceCount reconstructed from dedup.suppressed, not a count of POSTs.\")
+print(\"  SRC prefers service.instance (the pod hostname); falls back to the TCP connection when\")
+print(\"  a caller doesn't send one — the bare ingest API has no instance field at all.\")
 " 2>/dev/null || curl -s "$RECEIVER/errors"
 
 bold "The line the receiver printed as it happened"
 echo "  docker compose logs receiver"
 echo
-echo "  NEW = novel to the whole fleet, this is what reaches the fixer agent"
-echo "  DUP = a pod that had not reported it yet, or the same pod after a restart"
+echo "  NEW = novel to the whole fleet, this is what would reach a fixer agent"
+echo "  DUP = a source that had not reported it yet, or the same one after a restart"

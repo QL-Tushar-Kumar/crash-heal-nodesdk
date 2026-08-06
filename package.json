@@ -1,6 +1,6 @@
 {
   "name": "crash-heal-nodesdk",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "In-process error capture and deduplication for Node.js services. Emits structured, source-mapped stack frames, grouped by fingerprint.",
   "license": "MIT",
   "repository": {
