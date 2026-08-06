@@ -72,7 +72,7 @@ test('reports no linked frames when the caller never awaited', async () => {
  * The property the fingerprint depends on, and the reason the flag exists at all.
  *
  * One defect reached through the two call styles yields different frame lists — that is V8, and it
- * is not something sentinel can prevent. What it can do is make the *hashed* subset identical, so
+ * is not something this library can prevent. What it can do is make the *hashed* subset identical, so
  * the two styles cannot produce two claims for one bug. Asserted on the frames themselves rather
  * than through the server so a regression here fails in this repo, where the flag is produced.
  */

@@ -5,9 +5,9 @@ import { installStackTraceHook } from './frames';
 import { installHandlers } from './handlers';
 import { defaultSpoolDir, drain, spool } from './spool';
 import { HttpTransport, type Transport } from './transport';
-import type { CapturedError, SentinelOptions } from './types';
+import type { CapturedError, CrashHealOptions } from './types';
 
-export type { CapturedError, ExceptionInfo, Frame, SentinelOptions } from './types';
+export type { CapturedError, ExceptionInfo, Frame, CrashHealOptions } from './types';
 export { buildChain, rootCause } from './chain';
 export {
   DedupStore,
@@ -54,7 +54,7 @@ let runtime: Runtime | null = null;
  * errors constructed after the hook is in place, and any library that installs its own hook after
  * ours without delegating will displace us.
  */
-export function init(options: SentinelOptions = {}): void {
+export function init(options: CrashHealOptions = {}): void {
   installStackTraceHook(options.stackTraceLimit ?? 50);
   const spoolDir = options.spoolDir ?? defaultSpoolDir();
 
@@ -84,10 +84,10 @@ export function init(options: SentinelOptions = {}): void {
   }
 
   // Anything a previous run died with is still on disk. Delivering it here is the only reason a
-  // fatal error ever reaches sentinel at all.
+  // fatal error ever reaches the webhook at all.
   void drain(spoolDir, (error) => deliver(error)).then((count) => {
     if (count > 0) {
-      process.stderr.write(`[sentinel] delivered ${count} crash report(s) from the previous run\n`);
+      process.stderr.write(`[crash-heal] delivered ${count} crash report(s) from the previous run\n`);
     }
   });
 }
@@ -110,7 +110,7 @@ export function build(
   };
 }
 
-/** @returns whether sentinel accepted it — the spool needs this to know what it may delete. */
+/** @returns whether the receiver accepted it — the spool needs this to know what it may delete. */
 async function deliver(error: CapturedError): Promise<boolean> {
   const gated = stamp(error);
   // Suppressed by the in-process gate: this defect has already been reported and is still inside
@@ -165,7 +165,7 @@ export function captureError(
   if (!runtime) {
     // init() was never called. Silence here would be indistinguishable from "no errors happened",
     // which is the worst possible failure mode for an error reporter.
-    process.stderr.write('[sentinel] captureError called before init(); dropping\n');
+    process.stderr.write('[crash-heal] captureError called before init(); dropping\n');
     return Promise.resolve();
   }
   // The delivery result is deliberately not surfaced: a caller in a catch block has nothing useful

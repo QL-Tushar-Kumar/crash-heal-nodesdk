@@ -1,5 +1,5 @@
 node_modules/
-.sentinel-spool/
+.crash-heal-spool/
 *.log
 .env
 package-lock.json

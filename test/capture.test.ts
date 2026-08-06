@@ -27,7 +27,7 @@ test('produces structured frames without parsing a string', () => {
  * The claim the Node design is built on. This test file is TypeScript compiled to dist/ with a
  * source map, so a correct implementation reports the .ts location, not the .js one.
  *
- * If this fails, every throw site sentinel reports for a TypeScript service points at compiled
+ * If this fails, every throw site reported for a TypeScript service points at compiled
  * output and the fixer agent cannot open the file — so this is the gate, not a nicety.
  */
 test('resolves frames through the source map to original TypeScript', () => {
@@ -68,7 +68,7 @@ test('leaves err.stack a normally formatted string', () => {
  * ESM reports a frame's file as a `file://` URL; CommonJS reports a path. Everything downstream
  * compares or opens paths, so an unconverted URL fails every check at once — and the symptom is
  * easy to misdiagnose: the ESM service still reports frames, but not one is marked
- * `applicationCode`, so there is no throw site, no code frame, and sentinel rejects the error as
+ * `applicationCode`, so there is no throw site, no code frame, and the error is rejected as
  * unusable for remediation.
  */
 test('normalises the file:// URLs that ESM reports', () => {

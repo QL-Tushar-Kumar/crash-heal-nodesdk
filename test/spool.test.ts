@@ -8,7 +8,7 @@ import { drain, spool } from '../src/spool';
 import type { CapturedError } from '../src/types';
 
 function scratch(): string {
-  return mkdtempSync(join(tmpdir(), 'sentinel-spool-test-'));
+  return mkdtempSync(join(tmpdir(), 'crash-heal-spool-test-'));
 }
 
 const sample: CapturedError = {
@@ -41,7 +41,7 @@ test('drains, delivers and removes', async () => {
   assert.equal(readdirSync(dir).length, 0);
 });
 
-/** A sentinel still down when the app restarts must not cost us the crash that took it down. */
+/** A receiver still down when the app restarts must not cost us the crash that took it down. */
 test('keeps the report when delivery throws', async () => {
   const dir = scratch();
   spool(dir, sample);
@@ -58,7 +58,7 @@ test('keeps the report when delivery throws', async () => {
  * HttpTransport.send is contractually forbidden from rejecting — telemetry must not be able to
  * break the service it observes — so a real failed delivery is a resolved promise, not a thrown
  * error. Treating resolution as success meant every spooled crash was deleted on the next start
- * whether or not sentinel was reachable, and counted as delivered: total silent loss of exactly the
+ * whether or not the receiver was reachable, and counted as delivered: total silent loss of exactly the
  * reports the spool exists for.
  */
 test('keeps the report when delivery resolves false, as the real transport does', async () => {
@@ -81,7 +81,7 @@ test('removes the report once delivery is confirmed', async () => {
   assert.equal(readdirSync(dir).length, 0);
 });
 
-/** Retries have to be unbounded in practice: sentinel may be down for a whole deploy window. */
+/** Retries have to be unbounded in practice: a receiver may be down for a whole deploy window. */
 test('a report survives repeated failed drains and still arrives', async () => {
   const dir = scratch();
   spool(dir, sample);
@@ -107,7 +107,7 @@ test('leaves a malformed file alone rather than throwing', async () => {
 });
 
 test('drains a missing directory without error', async () => {
-  assert.equal(await drain(join(tmpdir(), 'sentinel-does-not-exist-' + Date.now()), async () => {}), 0);
+  assert.equal(await drain(join(tmpdir(), 'crash-heal-does-not-exist-' + Date.now()), async () => {}), 0);
 });
 
 /** A crash loop can produce thousands of reports; the first one explains the rest. */

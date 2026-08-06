@@ -13,10 +13,14 @@ const MAX_DEPTH = 2;
  * this file has never heard of still produces useful output.
  *
  * The result is a *flat* map of string values, and that shape is a security decision, not a
- * convenience: sentinel redacts by matching key names against `pass|token|secret|auth|…`, and a
- * nested object would hide `config.headers.authorization` from that scan. Flattening to dotted keys
- * puts every leaf in front of the redactor. Values are truncated but never interpreted here —
- * redaction stays server-side, as the single control point.
+ * convenience. A redactor matches key names against `pass|token|secret|auth|…`, and a nested object
+ * would hide `config.headers.authorization` from that scan; flattening to dotted keys puts every
+ * leaf where such a scan can see it.
+ *
+ * Values are truncated but never interpreted here. **Nothing in this library redacts them** — that
+ * is the receiver's job, and it is a real gap while reports go straight to a webhook: a secret on
+ * an error object leaves the process verbatim. Flattening is what makes redacting them tractable
+ * wherever it does get done.
  */
 export function extraProperties(thrown: unknown): Record<string, string> {
   if (!(thrown instanceof Error)) return {};

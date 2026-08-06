@@ -11,7 +11,7 @@ const options = { applicationRoots: [process.cwd()] };
  * The capability that has no string-parsing equivalent.
  *
  * `err.stack` contains only the error it belongs to — `err.cause` never appears in it. Anything
- * reading `exception.stacktrace` off an OTLP record therefore cannot see the chain, and sentinel
+ * reading `exception.stacktrace` off an OTLP record therefore cannot see the chain, and the fingerprint
  * fingerprints on the *root cause*, so getting this wrong regroups every wrapped error.
  */
 test('walks err.cause to the true root cause', () => {

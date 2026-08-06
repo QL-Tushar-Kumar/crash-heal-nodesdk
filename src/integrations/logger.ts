@@ -83,7 +83,7 @@ export function warnMissingError(logger: string): void {
   if (warned) return;
   warned = true;
   process.stderr.write(
-    `[sentinel] ${logger}: a log at error level carried a stack but no Error object, so it was not ` +
+    `[crash-heal] ${logger}: a log at error level carried a stack but no Error object, so it was not ` +
       'captured. Pass the error itself — logger.error(err) or logger.error("...", err) — rather than ' +
       'a pre-formatted string. See the "Logger integrations" section of the README.\n',
   );

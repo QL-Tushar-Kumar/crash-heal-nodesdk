@@ -161,10 +161,10 @@ export interface FrameOptions {
 /**
  * Is this the user's own code?
  *
- * Node makes this markedly more reliable than the JVM. Sentinel-jvm needs a hand-maintained list of
- * package prefixes, and getting it wrong silently wrecks fingerprint quality. Here the runtime
- * hands us absolute paths: dependencies live under node_modules and builtins are `node:`-prefixed,
- * so the distinction is structural rather than configured.
+ * Node makes this markedly more reliable than the JVM, where a stack-trace parser needs a
+ * hand-maintained list of package prefixes and getting it wrong silently wrecks fingerprint
+ * quality. Here the runtime hands us absolute paths: dependencies live under node_modules and
+ * builtins are `node:`-prefixed, so the distinction is structural rather than configured.
  */
 function isApplicationCode(file: string | null, native: boolean, roots: string[]): boolean {
   if (native || !file) return false;
@@ -181,7 +181,7 @@ function isApplicationCode(file: string | null, native: boolean, roots: string[]
  * — the application-code test, the code-frame read, the package lookup — compares or opens paths,
  * so an unconverted URL silently fails every one of them. The symptom is specific and easy to
  * misread: an ESM service reports frames, but not one of them is marked `applicationCode`, so there
- * is no throw site and no code frame, and sentinel treats the error as unusable for remediation.
+ * is no throw site and no code frame, and the error is unusable for remediation.
  */
 function normalizeFile(file: string | null | undefined): string | null {
   if (!file) return null;
@@ -276,9 +276,9 @@ function relativize(file: string | null, applicationCode: boolean, roots: string
 /**
  * Structured frames for an error, or [] when the hook was not installed before it was constructed.
  *
- * Returning [] rather than falling back to regex is deliberate: sentinel already treats a
- * frameless error as unusable for remediation and reports it, which is a far better outcome than
- * silently shipping frames of unknown provenance.
+ * Returning [] rather than falling back to regex is deliberate: a frameless error is already
+ * reported as unusable for remediation, which is a far better outcome than silently shipping
+ * frames of unknown provenance.
  */
 export function framesFor(error: Error, options: FrameOptions): Frame[] {
   const sites = callSitesFor(error);
@@ -304,7 +304,7 @@ const MAX_FRAMES = 30;
 function trim(frames: Frame[]): Frame[] {
   const kept = frames.filter((frame) => !frame.file?.startsWith('node:internal/'));
 
-  // Never return a frameless error just because the trim was aggressive: sentinel treats that as
+  // Never return a frameless error just because the trim was aggressive: that counts as
   // unusable for remediation, which would be a worse outcome than a noisy payload.
   const result = kept.length > 0 ? kept : frames;
   return result.slice(0, MAX_FRAMES);

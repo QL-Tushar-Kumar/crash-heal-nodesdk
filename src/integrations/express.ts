@@ -17,7 +17,7 @@ export function expressErrorHandler() {
   // Express identifies error middleware by arity: it must declare exactly four parameters. With
   // three it silently registers as ordinary middleware and never runs — which looks like "capture
   // is broken" with nothing in any log to explain it. Do not trim `next`.
-  return function sentinelErrorHandler(
+  return function crashHealErrorHandler(
     error: unknown,
     request: ExpressRequest,
     _response: unknown,

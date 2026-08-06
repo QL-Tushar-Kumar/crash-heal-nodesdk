@@ -270,7 +270,7 @@ test('winston: honours a custom level set', () => {
 /**
  * `format.errors({ stack: true })` replaces the Error with `{ level, message, stack }` — measured on
  * winston 3.19, own keys exactly those three, error object gone. Fabricating one from the string
- * would attach frames pointing at sentinel's own code, so this reports nothing and says why once.
+ * would attach frames pointing at this library's own code, so this reports nothing and says why once.
  */
 test('winston: does not invent an error when format.errors has already stripped it', () => {
   resetLoggerWarning();
@@ -286,7 +286,7 @@ test('winston: does not invent an error when format.errors has already stripped 
   });
 
   assert.equal(captured.length, 0, 'a fabricated stack would send the agent to the wrong file');
-  assert.equal(written.match(/\[sentinel\] winston:/g)?.length, 1, 'warns once, not once per error');
+  assert.equal(written.match(/\[crash-heal\] winston:/g)?.length, 1, 'warns once, not once per error');
   assert.match(written, /logger\.error\(err\)/, 'the warning must say what to do instead');
 });
 

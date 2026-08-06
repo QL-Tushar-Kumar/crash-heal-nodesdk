@@ -61,7 +61,7 @@ echo "  the rest were counted and dropped in-process — no server involved"
 bold "5. The volume is counted, not lost"
 echo "   The first report is sent when exactly one occurrence has happened, so it says x1."
 echo "   The other eleven are counted in the pod and travel on the next report, once the"
-echo "   cooldown (SENTINEL_DEDUP_COOLDOWN_MS, 10s here) elapses."
+echo "   cooldown (CRASH_HEAL_DEDUP_COOLDOWN_MS, 10s here) elapses."
 sleep 11
 hit "/orders/9013"
 sleep 2

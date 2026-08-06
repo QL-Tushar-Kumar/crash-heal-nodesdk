@@ -40,7 +40,7 @@ export function spool(dir: string, error: CapturedError): void {
  * Called once at startup. Delivery has to report an explicit success rather than merely resolve:
  * the transport is contractually forbidden from rejecting — telemetry must not be able to break its
  * host — so awaiting it says nothing about whether anything arrived. Treating resolution as success
- * deleted every spooled crash on the following start whether or not sentinel was reachable, and
+ * deleted every spooled crash on the following start whether or not the webhook was reachable, and
  * logged them as delivered, destroying precisely the reports this file exists to protect.
  */
 export async function drain(

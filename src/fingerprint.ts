@@ -5,13 +5,14 @@ import type { ExceptionInfo, Frame } from './types';
 /**
  * Computes the grouping key: `hash(rootCauseType, normalizedMessage, top-N app frames)`.
  *
- * This is a deliberate port of the Java `dev.tushar.sentinel.fingerprint` package, kept
- * byte-identical rather than merely equivalent. Both implementations must agree on the hash for the
- * same error, or a fleet running a mix of the two splits one defect into two claims — the exact
- * failure the whole design exists to prevent. Any change here is a change there.
+ * This is a deliberate port of the Java `dev.tushar.sentinel.fingerprint` package (in the retired
+ * server repo), kept byte-identical rather than merely equivalent and verified against a running
+ * instance. It only matters if a JVM service ever reports into the same fleet again — but if one
+ * does and the two have drifted, one defect silently becomes two claims. Any change here is a
+ * change there.
  *
- * The one known divergence: sentinel redacts before it normalises, so a message carrying a detected
- * secret hashes as `****` server-side and as `<EMAIL>`/verbatim here. Porting `redact/` closes it.
+ * The one known divergence: that implementation redacts before it normalises, so a message carrying
+ * a detected secret hashes as `****` there and verbatim here. Nothing in this library redacts yet.
  */
 
 const TOP_FRAMES = 5;
@@ -89,7 +90,7 @@ function signature(frame: Frame): string {
     frame.declaringClass != null && frame.declaringClass.trim() !== ''
       ? frame.declaringClass
       : frame.file;
-  // Sentinel maps an absent line to -1 at ingest; match it so the signatures agree.
+  // The Java implementation maps an absent line to -1 at ingest; match it so signatures agree.
   return `${identity}#${frame.method}:${frame.line ?? -1}`;
 }
 

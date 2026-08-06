@@ -15,7 +15,7 @@ import { httpContext, safely } from './http';
  * ```
  */
 export function fastifyOnError() {
-  return function sentinelOnError(
+  return function crashHealOnError(
     request: FastifyRequest,
     _reply: unknown,
     error: unknown,

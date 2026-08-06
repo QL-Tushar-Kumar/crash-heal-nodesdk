@@ -44,7 +44,7 @@ test('flattens nested properties to dotted keys so key-based redaction can see t
   assert.equal(properties['response.status'], '500');
   assert.ok(
     'config.headers.authorization' in properties,
-    'a nested secret must surface as a flat key, or sentinel\'s key-pattern redactor cannot match it',
+    'a nested secret must surface as a flat key, or a key-pattern redactor cannot match it',
   );
 });
 

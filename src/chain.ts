@@ -68,10 +68,10 @@ function link(thrown: unknown, suppressed: boolean, options: FrameOptions): Exce
  * Flattens a thrown value into its cause chain, outermost first.
  *
  * This is the part that has no honest string-parsing equivalent. Java's printStackTrace() writes
- * the whole chain into one blob, so sentinel's JVM path can recover it with regex. In V8, `err.stack` is
+ * the whole chain into one blob, so a JVM agent can recover it with regex. In V8, `err.stack` is
  * *only that error* — `err.cause` (Node 16.9+) is a separate live object that never appears in the
  * string. Anyone reading `exception.stacktrace` off an OTLP record therefore cannot see the cause
- * chain at all, and sentinel's fingerprint is built on the root cause. Walking the objects is the
+ * chain at all, and the fingerprint is built on the root cause. Walking the objects is the
  * only way to get it right.
  */
 export function buildChain(thrown: unknown, options: FrameOptions): ExceptionInfo[] {
@@ -89,7 +89,7 @@ export function buildChain(thrown: unknown, options: FrameOptions): ExceptionInf
     chain.push(link(current, false, options));
 
     // AggregateError members are parallel failures, not a deeper cause. They are marked
-    // suppressed so sentinel's root-cause selection skips them — the same treatment the JVM path
+    // suppressed so root-cause selection skips them — the same treatment the JVM implementation
     // gives Reactor's OnAssemblyException, which otherwise hijacks the fingerprint.
     if (current instanceof AggregateError && Array.isArray(current.errors)) {
       for (const member of current.errors.slice(0, MAX_AGGREGATED)) {

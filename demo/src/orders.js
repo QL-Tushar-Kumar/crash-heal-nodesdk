@@ -44,7 +44,7 @@ router.get('/:id/receipt', (req, res) => {
   try {
     cached = JSON.parse(req.query.cached || '{ malformed');
   } catch (err) {
-    // Caught, logged, handled — the request still succeeds. sentinel sees it
+    // Caught, logged, handled — the request still succeeds. The pino hook sees it
     // through the pino hook; nothing else in the process would.
     logger.error({ err, orderId: order.id }, 'cached receipt was unreadable, rebuilding');
     cached = null;

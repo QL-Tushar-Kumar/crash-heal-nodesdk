@@ -18,8 +18,8 @@ docker compose up -d --build && ./demo.sh   # a service that fails on purpose, a
 
 ## Why this exists instead of the OpenTelemetry log bridge
 
-On the JVM, the OTel agent instruments logback and hands sentinel a complete `printStackTrace()`
-string. Parsing it is annoying but lossless, so sentinel's JVM path does exactly that.
+On the JVM, the OTel agent instruments logback and hands a collector a complete `printStackTrace()`
+string. Parsing it is annoying but lossless, so the JVM path does exactly that.
 
 Node is not the same situation, in three ways that all matter:
 
@@ -30,9 +30,9 @@ the log record arrives with nothing usable on it.
 open since September 2024.)
 
 **2. `err.stack` has no cause chain.** In Java the whole chain is in the string. In V8, `err.stack`
-is *only that error* — `err.cause` is a separate live object that never appears in it. Sentinel
-fingerprints on the **root cause**, so anything reading `exception.stacktrace` gets the wrong answer
-for every wrapped error. Measured against `@opentelemetry/sdk-trace-node`: an error wrapping an
+is *only that error* — `err.cause` is a separate live object that never appears in it. The
+fingerprint is built on the **root cause**, so anything reading `exception.stacktrace` gets the
+wrong answer for every wrapped error. Measured against `@opentelemetry/sdk-trace-node`: an error wrapping an
 `ECONNREFUSED` cause produced an `exception.stacktrace` containing no trace of the cause at all.
 
 **3. The error's own properties are dropped.** `span.recordException()` emits exactly three
@@ -64,9 +64,9 @@ npm install crash-heal-nodesdk
 
 ```bash
 NODE_OPTIONS="--enable-source-maps --require crash-heal-nodesdk/register" \
-SENTINEL_WEBHOOK_URL=https://your-webhook \
-SENTINEL_SERVICE_NAME=orders-api \
-SENTINEL_SERVICE_VERSION=2.1.0 \
+CRASH_HEAL_WEBHOOK_URL=https://your-webhook \
+CRASH_HEAL_SERVICE_NAME=orders-api \
+CRASH_HEAL_SERVICE_VERSION=2.1.0 \
 node dist/app.js
 ```
 
@@ -76,13 +76,13 @@ Everything else is optional and defaulted:
 
 | Variable | Default | |
 |---|---|---|
-| `SENTINEL_DEDUP` | on | `false` reports every occurrence |
-| `SENTINEL_DEDUP_COOLDOWN_MS` | `900000` | how long a reported defect stays suppressed |
-| `SENTINEL_DEDUP_MAX_ENTRIES` | `500` | fingerprints tracked before LRU eviction |
-| `SENTINEL_SPOOL_DIR` | OS temp | where a fatal error is written so it outlives the process |
-| `SENTINEL_COMMIT` | — | git SHA; identifies exactly the code that failed |
-| `SENTINEL_CAPTURE_UNHANDLED` | on | `false` skips the process-level handlers |
-| `SENTINEL_APPLICATION_ROOTS` | `cwd` | comma-separated dirs that count as your code |
+| `CRASH_HEAL_DEDUP` | on | `false` reports every occurrence |
+| `CRASH_HEAL_DEDUP_COOLDOWN_MS` | `900000` | how long a reported defect stays suppressed |
+| `CRASH_HEAL_DEDUP_MAX_ENTRIES` | `500` | fingerprints tracked before LRU eviction |
+| `CRASH_HEAL_SPOOL_DIR` | OS temp | where a fatal error is written so it outlives the process |
+| `CRASH_HEAL_COMMIT` | — | git SHA; identifies exactly the code that failed |
+| `CRASH_HEAL_CAPTURE_UNHANDLED` | on | `false` skips the process-level handlers |
+| `CRASH_HEAL_APPLICATION_ROOTS` | `cwd` | comma-separated dirs that count as your code |
 
 > **`--enable-source-maps` is load-bearing on TypeScript.** Without it Node never loads the maps,
 > `findSourceMap()` returns undefined, and every reported location points into `dist/`. Verified on
@@ -105,16 +105,16 @@ try {
 
 | Variable | Default | Notes |
 |---|---|---|
-| `SENTINEL_WEBHOOK_URL` | — | The webhook URL reports are POSTed to. Unset means capture-only, no delivery |
-| `SENTINEL_SERVICE_NAME` | `unknown-service` | |
-| `SENTINEL_SERVICE_VERSION` | `0.0.0` | |
-| `SENTINEL_COMMIT` | `GIT_COMMIT` | Git SHA of the running build. See **Provenance** below. |
-| `SENTINEL_BRANCH` | `BRANCH_NAME`, `GIT_BRANCH` | Branch the build came from |
-| `SENTINEL_REPOSITORY` | — | What the fixer agent clones |
-| `SENTINEL_ENVIRONMENT` | — | `production`, `staging`, … |
-| `SENTINEL_APPLICATION_ROOTS` | `process.cwd()` | Comma-separated. Application paths are reported relative to these. |
-| `SENTINEL_CAPTURE_UNHANDLED` | `true` | `false` disables the process handlers |
-| `SENTINEL_SPOOL_DIR` | OS temp dir | Where crash reports wait for the next start. **Use a volume that outlives the container.** |
+| `CRASH_HEAL_WEBHOOK_URL` | — | The webhook URL reports are POSTed to. Unset means capture-only, no delivery |
+| `CRASH_HEAL_SERVICE_NAME` | `unknown-service` | |
+| `CRASH_HEAL_SERVICE_VERSION` | `0.0.0` | |
+| `CRASH_HEAL_COMMIT` | `GIT_COMMIT` | Git SHA of the running build. See **Provenance** below. |
+| `CRASH_HEAL_BRANCH` | `BRANCH_NAME`, `GIT_BRANCH` | Branch the build came from |
+| `CRASH_HEAL_REPOSITORY` | — | What the fixer agent clones |
+| `CRASH_HEAL_ENVIRONMENT` | — | `production`, `staging`, … |
+| `CRASH_HEAL_APPLICATION_ROOTS` | `process.cwd()` | Comma-separated. Application paths are reported relative to these. |
+| `CRASH_HEAL_CAPTURE_UNHANDLED` | `true` | `false` disables the process handlers |
+| `CRASH_HEAL_SPOOL_DIR` | OS temp dir | Where crash reports wait for the next start. **Use a volume that outlives the container.** |
 
 ### Provenance — where a fix branch gets cut from
 
@@ -139,8 +139,8 @@ Set them from whatever your pipeline exports. Jenkins:
 
 ```groovy
 environment {
-  SENTINEL_COMMIT = "${env.GIT_COMMIT}"
-  SENTINEL_BRANCH = "${env.BRANCH_NAME}"     // or GIT_BRANCH
+  CRASH_HEAL_COMMIT = "${env.GIT_COMMIT}"
+  CRASH_HEAL_BRANCH = "${env.BRANCH_NAME}"     // or GIT_BRANCH
 }
 ```
 
@@ -157,7 +157,7 @@ None of it enters the fingerprint. If it did, the same defect would claim separa
 per deploy, and you would get a fresh webhook for a known bug every release. There is a test on that
 input set rather than a comment.
 
-Note there is no equivalent of sentinel's `SENTINEL_APPLICATIONPACKAGES`. Node gives absolute
+Note there is no equivalent of the JVM server's `SENTINEL_APPLICATIONPACKAGES`. Node gives absolute
 paths, so "not `node_modules`, not `node:`" is a structural test rather than a hand-maintained
 prefix list — the setting that most easily wrecks fingerprint quality on the JVM simply does not
 exist here.
@@ -172,7 +172,7 @@ exist here.
   "runtime": { "language": "nodejs", "version": "v24.12.0", "pid": 4711 },
 
   // The grouping key, and what the in-process gate saw before letting this one through. Also sent
-  // as the `x-sentinel-fingerprint` header, so a receiver can dedup without reading the body.
+  // as the `x-crash-heal-fingerprint` header, so a receiver can dedup without reading the body.
   "fingerprint": "aac734ec6c4e31ca",
   "fingerprintInputs": ["Error", "Order <NUM> not found", "src/orders.js#loadOrder:41"],
   "dedup": { "occurrences": 1, "suppressed": 0, "firstSeen": "…", "lastSeen": "…" },
@@ -220,7 +220,7 @@ how the *caller* was written, not according to what failed — `return await f()
 point to link and the caller chain appears, a bare `return f()` has none and it does not. Measured on
 Node 24, one defect reached through `await`, bare `return`, `.then`, `.catch`-and-rethrow,
 `Promise.all` and `setTimeout` produced four different frame lists, which without this flag is four
-fingerprints and four claims for one bug. Sentinel excludes flagged frames from the fingerprint and
+fingerprints and four claims for one bug. This library excludes flagged frames from the fingerprint and
 keeps them in the report, where the fuller call path is worth reading.
 
 **`codeFrame`** — the source around the throw site, on application frames only. Not merely a
@@ -366,9 +366,9 @@ Frames V8 recovered across an `await` are excluded too — they appear or not ac
 `fingerprintInputs` carries the exact strings that produced the hash, so a receiver can recompute or
 regroup without redeploying the fleet — the one real cost of hashing in the SDK rather than centrally.
 
-The algorithm is a byte-identical port of sentinel's Java `fingerprint` package, verified against a
+The algorithm is a byte-identical port of the Java `fingerprint` package, verified against a
 running server. A change to one is a change to both, or a mixed fleet splits one defect into two
-claims. One known divergence: sentinel redacts before it normalises, so a message carrying a
+claims. One known divergence: that implementation redacts before it normalises, so a message carrying a
 detected secret hashes differently on the two sides.
 
 ## The demo
@@ -454,12 +454,12 @@ into this package — sending a fixer agent to open `src/integrations/logger.ts`
 defect. Reporting nothing is the honest failure; reporting the wrong file is not.
 
 pino uses the `logMethod` hook rather than a destination stream because a stream receives serialised
-JSON, by which point the `Error` is text and `err.cause` — what sentinel fingerprints on — is gone.
+JSON, by which point the `Error` is text and `err.cause` — what the fingerprint is built on — is gone.
 The hook sits in front of the log call, so `method.apply` runs unconditionally: capture can never
 suppress a log line.
 
 One consequence of adding these: an error that reaches a route handler *and* gets logged is captured
-twice. sentinel dedupes on the fingerprint, so this is one claim and one webhook with `occurrences`
+twice. this library dedupes on the fingerprint, so this is one claim and one webhook with `occurrences`
 counted twice — visible in `/quality`, harmless to the agent.
 
 ## Adding an integration
@@ -492,7 +492,7 @@ import { captureError } from '../index';
 import { httpContext, safely } from './http';
 
 export function myFrameworkHook() {
-  return function sentinelHook(error: unknown, request: MyRequest): void {
+  return function crashHealHook(error: unknown, request: MyRequest): void {
     try {
       captureError(error, safely(() => httpContext({
         method: request.method,
@@ -574,22 +574,24 @@ chain preserves the original with its `code` and `properties`. Verified — the 
 `orders.ts:9` while the inner keeps `ECONNREFUSED` with `address`/`port`.
 
 Worth noting how little this costs in practice: the errors that lose their stack this way are
-overwhelmingly async I/O failures, which sentinel classifies `DEPENDENCY` or `SATURATION` and never
-routes to a code-fixing agent. The errors that *do* reach the fixer agent — `DEFECT`, thrown
-synchronously from application code — are the ones that keep full stacks.
+overwhelmingly async I/O failures — connection resets, timeouts — which are infrastructure events
+rather than code defects, and are exactly what a receiver should be filtering out before anything
+opens a PR. The errors that *should* reach a fixer agent, thrown synchronously from application
+code, are the ones that keep full stacks.
 
 ## Design notes
 
-**Redaction happens server-side.** Sentinel already redacts before persisting and before the
-webhook, and that single control point is worth more than two implementations that can disagree.
-Nothing is stripped here — but `properties` is flattened to dotted keys *because* of that. Sentinel
-redacts by matching key names against `pass|token|secret|auth|…`, and a nested object would hide
-`config.headers.authorization` from that scan. Flattening puts every leaf in front of the redactor.
+**Nothing here redacts, and that is currently a gap.** Reports go straight from the process to a
+webhook, so a secret attached to an error leaves verbatim. `properties` is flattened to dotted keys
+specifically to make redaction *tractable*: a redactor matches key names against
+`pass|token|secret|auth|…`, and a nested object would hide `config.headers.authorization` from that
+scan, whereas flattening puts every leaf where such a scan can see it. But the scan itself has to
+happen at the receiver today.
 
 **Error properties can carry credentials.** An axios error holds request headers; a driver's
-connection error can hold a DSN with a password. The flat shape above is what makes sentinel's
-redactor able to see them, so verify redaction is working before pointing this at a real fixer
-agent — the same shadow-mode check sentinel already documents.
+connection error can hold a DSN with a password; a code frame can contain a hard-coded key three
+lines above the throw site. Point this at a scratch endpoint and read an actual payload before you
+point it at anything real.
 
 **`Error.prepareStackTrace` is taken over cooperatively.** It is a single global slot that Sentry,
 Datadog and `source-map-support` all want. This library stashes the CallSites and delegates
@@ -655,7 +657,7 @@ Not done yet:
   survives `await` and would close that gap; the middleware form cannot.
 - **No `trace_id` correlation.** If the service already runs OTel for traces, read the active span
   from `@opentelemetry/api` and attach it.
-- **No batching.** One POST per error. Fine at current volume, and sentinel deduplicates on
+- **No batching.** One POST per error. Fine at current volume, and this library deduplicates on
   arrival, but a crash loop will be chatty.
 - **`Promise.any` groups badly.** Its `AggregateError` carries no application frames of its own, and
   root-cause selection picks it over the suppressed members, so every `Promise.any` failure in a

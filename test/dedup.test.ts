@@ -196,7 +196,7 @@ test('the hash is the first 8 bytes of sha256 over the pipe-joined inputs', () =
   assert.equal(key.hash, expected);
 });
 
-test('an absent line signs as -1, matching what sentinel maps null to at ingest', () => {
+test('an absent line signs as -1, matching what the Java implementation maps null to at ingest', () => {
   const key = fingerprint([link({ frames: [frame({ line: null })] })]);
 
   assert.equal(key.topFrames[0], 'src/orders.js#handler:-1');

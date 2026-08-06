@@ -1,13 +1,11 @@
 import type { DedupInfo, DedupOptions } from './dedup';
 
 /**
- * The wire model. These shapes mirror sentinel's Java records deliberately, so the server can
- * consume them without a translation layer: Frame -> dev.tushar.sentinel.model.Frame,
- * ExceptionInfo -> model.ExceptionInfo.
+ * The wire model — flat, boring JSON that assumes nothing about the receiver.
  *
- * The whole point of capturing in-process is that we send *these* instead of a formatted string.
- * Sentinel's `parse/` package exists only to reverse-engineer Java's printStackTrace() output;
- * nothing on this path needs it.
+ * The whole point of capturing in-process is that we send *these* instead of a formatted string. A
+ * receiver never has to reverse-engineer `printStackTrace()` output the way a JVM-side parser does,
+ * because the frames arrive already structured.
  */
 
 /**
@@ -116,7 +114,7 @@ export interface CapturedError {
   fingerprintInputs?: string[];
 }
 
-export interface SentinelOptions {
+export interface CrashHealOptions {
   /**
    * Directories that count as application code. Defaults to process.cwd().
    * Node needs no equivalent of the JVM's package-prefix list: "not node_modules, not node:"
@@ -142,7 +140,7 @@ export interface SentinelOptions {
   serviceName?: string;
   serviceVersion?: string;
   /**
-   * The git SHA of the running build. Sentinel keys its claim on it, which is what makes a fix
+   * The git SHA of the running build. Key the receiver's claim on it: that is what makes a fix
    * verifiable — a SHA identifies exactly the code that failed, where a version like `1.0.0` may
    * cover many builds. Falls back to `serviceVersion` when unset.
    */

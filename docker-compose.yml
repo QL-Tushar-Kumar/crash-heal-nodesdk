@@ -1,7 +1,7 @@
 # One Node process per pod: capture, fingerprint, deduplicate, POST straight to the webhook.
 # There is no collector and no dedup server in between.
 #
-#   SENTINEL_WEBHOOK_URL=https://your-webhook docker compose up -d --build   &&   ./demo.sh
+#   CRASH_HEAL_WEBHOOK_URL=https://your-webhook docker compose up -d --build   &&   ./demo.sh
 #
 # With no URL set it falls back to the local `receiver` container so the demo runs offline. That
 # container is a stand-in for the webhook, nothing more.
@@ -27,25 +27,25 @@ services:
     ports:
       - "3000:3000"
     environment:
-      SENTINEL_WEBHOOK_URL: "${SENTINEL_WEBHOOK_URL:-http://receiver:9000/v1/errors}"
-      SENTINEL_SERVICE_NAME: "orders-api"
-      SENTINEL_SERVICE_VERSION: "${APP_VERSION:-1.0.0}"
-      SENTINEL_ENVIRONMENT: "demo"
-      SENTINEL_REPOSITORY: "https://github.com/qklabs/orders-api"
+      CRASH_HEAL_WEBHOOK_URL: "${CRASH_HEAL_WEBHOOK_URL:-http://receiver:9000/v1/errors}"
+      CRASH_HEAL_SERVICE_NAME: "orders-api"
+      CRASH_HEAL_SERVICE_VERSION: "${APP_VERSION:-1.0.0}"
+      CRASH_HEAL_ENVIRONMENT: "demo"
+      CRASH_HEAL_REPOSITORY: "https://github.com/qklabs/orders-api"
 
       # Where a fix branch gets cut from. In a real deployment these come from the pipeline —
       # Jenkins' GIT_COMMIT and BRANCH_NAME, passed into the container at deploy time. The SHA is
       # the important one: the branch head will have moved by the time an agent acts.
-      SENTINEL_COMMIT: "${GIT_COMMIT:-}"
-      SENTINEL_BRANCH: "${GIT_BRANCH:-main}"
+      CRASH_HEAL_COMMIT: "${GIT_COMMIT:-}"
+      CRASH_HEAL_BRANCH: "${GIT_BRANCH:-main}"
 
       # Where a fatal error is written so it survives the process that died. In Kubernetes this
       # must be a volume: a rescheduled pod gets a fresh writable layer and the crash is lost.
-      SENTINEL_SPOOL_DIR: "/tmp/sentinel-spool"
+      CRASH_HEAL_SPOOL_DIR: "/tmp/crash-heal-spool"
 
       # How long a reported defect stays suppressed in this process. Ten seconds so the demo can
       # show a still-firing defect being re-reported; fifteen minutes is the default.
-      SENTINEL_DEDUP_COOLDOWN_MS: "${DEDUP_COOLDOWN_MS:-10000}"
+      CRASH_HEAL_DEDUP_COOLDOWN_MS: "${DEDUP_COOLDOWN_MS:-10000}"
 
       PORT: "3000"
     depends_on:
@@ -65,12 +65,12 @@ services:
     ports:
       - "3001:3000"
     environment:
-      SENTINEL_WEBHOOK_URL: "${SENTINEL_WEBHOOK_URL:-http://receiver:9000/v1/errors}"
-      SENTINEL_SERVICE_NAME: "orders-api"
-      SENTINEL_SERVICE_VERSION: "${APP_VERSION:-1.0.0}"
-      SENTINEL_ENVIRONMENT: "demo"
-      SENTINEL_SPOOL_DIR: "/tmp/sentinel-spool"
-      SENTINEL_DEDUP_COOLDOWN_MS: "${DEDUP_COOLDOWN_MS:-10000}"
+      CRASH_HEAL_WEBHOOK_URL: "${CRASH_HEAL_WEBHOOK_URL:-http://receiver:9000/v1/errors}"
+      CRASH_HEAL_SERVICE_NAME: "orders-api"
+      CRASH_HEAL_SERVICE_VERSION: "${APP_VERSION:-1.0.0}"
+      CRASH_HEAL_ENVIRONMENT: "demo"
+      CRASH_HEAL_SPOOL_DIR: "/tmp/crash-heal-spool"
+      CRASH_HEAL_DEDUP_COOLDOWN_MS: "${DEDUP_COOLDOWN_MS:-10000}"
       PORT: "3000"
     depends_on:
       - receiver

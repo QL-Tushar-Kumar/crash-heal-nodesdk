@@ -1,7 +1,7 @@
 import type { CapturedError } from './types';
 
 /**
- * Ships payloads to sentinel over plain HTTP JSON.
+ * Ships payloads to the webhook over plain HTTP JSON.
  *
  * No dependencies by design. This library is preloaded into every service in the fleet, so every
  * dependency it carries becomes a dependency of everything — and a transitive CVE in a telemetry
@@ -64,7 +64,7 @@ export class HttpTransport implements Transport {
   /**
    * Never rejects; reports the outcome instead.
    *
-   * Telemetry that can break the application it observes is worse than no telemetry. A sentinel
+   * Telemetry that can break the application it observes is worse than no telemetry. A receiver
    * outage, a DNS failure or a hung socket has to be invisible to the caller, so every failure
    * path here ends in a stderr line and a `false`.
    */
@@ -82,16 +82,16 @@ export class HttpTransport implements Transport {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          'x-sentinel-service': this.serviceName,
-          'x-sentinel-service-version': this.serviceVersion,
+          'x-crash-heal-service': this.serviceName,
+          'x-crash-heal-service-version': this.serviceVersion,
           // Also a header, so a receiver can route or drop on the key without reading the body.
-          ...(fingerprint ? { 'x-sentinel-fingerprint': fingerprint } : {}),
+          ...(fingerprint ? { 'x-crash-heal-fingerprint': fingerprint } : {}),
         },
         body: JSON.stringify({
           service: this.service,
           runtime: {
-            // Sentinel records this as context. It is also how a mixed fleet stays readable in
-            // /errors: the same claim table now holds both Java and Node defects.
+            // Provenance, recorded as context. Never a fingerprint input — a Node upgrade must not
+            // re-fingerprint every defect in the service.
             language: 'nodejs',
             version: process.version,
             pid: process.pid,
@@ -108,15 +108,15 @@ export class HttpTransport implements Transport {
       // check a rejected or misrouted webhook is indistinguishable from a delivered one, which is
       // precisely the failure an error reporter must not have.
       if (!response.ok) {
-        process.stderr.write(`[sentinel] webhook returned ${response.status} ${response.statusText}\n`);
+        process.stderr.write(`[crash-heal] webhook returned ${response.status} ${response.statusText}\n`);
         return false;
       }
-      if (process.env.SENTINEL_DEBUG === 'true') {
-        process.stderr.write(`[sentinel] delivered ${response.status} to ${this.webhookUrl}\n`);
+      if (process.env.CRASH_HEAL_DEBUG === 'true') {
+        process.stderr.write(`[crash-heal] delivered ${response.status} to ${this.webhookUrl}\n`);
       }
       return true;
     } catch (sendError) {
-      process.stderr.write(`[sentinel] delivery failed: ${(sendError as Error).message}\n`);
+      process.stderr.write(`[crash-heal] delivery failed: ${(sendError as Error).message}\n`);
       return false;
     } finally {
       clearTimeout(timer);

@@ -41,7 +41,7 @@ export interface WinstonOptions {
 export function winstonErrorListener(options: WinstonOptions = {}) {
   const levels = options.levels ?? DEFAULT_LEVELS;
 
-  return function sentinelWinstonError(info: WinstonInfo): void {
+  return function crashHealWinstonError(info: WinstonInfo): void {
     try {
       if (!info || typeof info !== 'object') return;
 

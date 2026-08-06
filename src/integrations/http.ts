@@ -9,7 +9,7 @@
  *    control that will eventually be missing from one of them.
  *  - `http.route` is the route *pattern* (`/orders/:id`), not the concrete path. The pattern is
  *    stable across requests, which is what makes it useful for grouping — the same reasoning behind
- *    sentinel normalising messages before fingerprinting.
+ *    normalising messages before fingerprinting (see `fingerprint.ts`).
  *
  * Anything an integration cannot determine is simply omitted.
  */

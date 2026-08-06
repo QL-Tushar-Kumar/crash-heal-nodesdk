@@ -33,7 +33,7 @@ COPY demo/receiver.js ./receiver.js
 ENV NODE_ENV=production
 EXPOSE 3000
 
-# Preloading is what makes the stack-trace hook reliable: sentinel installs before any application
+# Preloading is what makes the stack-trace hook reliable: capture installs before any application
 # Error exists and before another library can claim Error.prepareStackTrace. --enable-source-maps
 # is not optional for a build that emits to dist/ — without it every reported location points at
 # compiled output.

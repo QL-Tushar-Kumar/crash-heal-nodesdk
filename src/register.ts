@@ -13,18 +13,18 @@
 import { init } from './index';
 
 init({
-  webhookUrl: process.env.SENTINEL_WEBHOOK_URL,
-  serviceName: process.env.SENTINEL_SERVICE_NAME,
-  serviceVersion: process.env.SENTINEL_SERVICE_VERSION,
-  commit: process.env.SENTINEL_COMMIT || process.env.GIT_COMMIT,
+  webhookUrl: process.env.CRASH_HEAL_WEBHOOK_URL,
+  serviceName: process.env.CRASH_HEAL_SERVICE_NAME,
+  serviceVersion: process.env.CRASH_HEAL_SERVICE_VERSION,
+  commit: process.env.CRASH_HEAL_COMMIT || process.env.GIT_COMMIT,
   branch: branchFromEnv(),
-  repository: process.env.SENTINEL_REPOSITORY,
-  environment: process.env.SENTINEL_ENVIRONMENT,
-  applicationRoots: process.env.SENTINEL_APPLICATION_ROOTS
-    ? process.env.SENTINEL_APPLICATION_ROOTS.split(',').map((root) => root.trim())
+  repository: process.env.CRASH_HEAL_REPOSITORY,
+  environment: process.env.CRASH_HEAL_ENVIRONMENT,
+  applicationRoots: process.env.CRASH_HEAL_APPLICATION_ROOTS
+    ? process.env.CRASH_HEAL_APPLICATION_ROOTS.split(',').map((root) => root.trim())
     : undefined,
-  captureUnhandled: process.env.SENTINEL_CAPTURE_UNHANDLED !== 'false',
-  spoolDir: process.env.SENTINEL_SPOOL_DIR,
+  captureUnhandled: process.env.CRASH_HEAL_CAPTURE_UNHANDLED !== 'false',
+  spoolDir: process.env.CRASH_HEAL_SPOOL_DIR,
   dedup: dedupFromEnv(),
 });
 
@@ -41,24 +41,24 @@ init({
  * `feature/x` keeps its slash.
  */
 function branchFromEnv(): string | undefined {
-  const raw = process.env.SENTINEL_BRANCH || process.env.BRANCH_NAME || process.env.GIT_BRANCH;
+  const raw = process.env.CRASH_HEAL_BRANCH || process.env.BRANCH_NAME || process.env.GIT_BRANCH;
   return raw ? raw.replace(/^origin\//, '') : undefined;
 }
 
 /**
- * `SENTINEL_DEDUP=false` reports every occurrence; the two numbers tune the in-process gate.
+ * `CRASH_HEAL_DEDUP=false` reports every occurrence; the two numbers tune the in-process gate.
  *
  * A malformed value falls back to the default rather than throwing. This runs during preload, so an
  * exception here takes down the application at startup — an error reporter must never be the reason
  * a service fails to boot.
  */
 function dedupFromEnv() {
-  if (process.env.SENTINEL_DEDUP === 'false') {
+  if (process.env.CRASH_HEAL_DEDUP === 'false') {
     return false as const;
   }
   return {
-    cooldownMs: positiveInt(process.env.SENTINEL_DEDUP_COOLDOWN_MS),
-    maxEntries: positiveInt(process.env.SENTINEL_DEDUP_MAX_ENTRIES),
+    cooldownMs: positiveInt(process.env.CRASH_HEAL_DEDUP_COOLDOWN_MS),
+    maxEntries: positiveInt(process.env.CRASH_HEAL_DEDUP_MAX_ENTRIES),
   };
 }
 
@@ -70,6 +70,6 @@ function positiveInt(value: string | undefined): number | undefined {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
-if (!process.env.SENTINEL_WEBHOOK_URL) {
-  process.stderr.write('[sentinel] SENTINEL_WEBHOOK_URL unset; capturing but not delivering\n');
+if (!process.env.CRASH_HEAL_WEBHOOK_URL) {
+  process.stderr.write('[crash-heal] CRASH_HEAL_WEBHOOK_URL unset; capturing but not delivering\n');
 }

@@ -22,8 +22,8 @@ export interface PinoOptions {
  * ```
  *
  * The hook rather than a destination stream, because a stream receives serialised JSON — by then the
- * `Error` has become `{ type, message, stack }` text and the cause chain, which is what sentinel
- * fingerprints on, is gone. The hook sees the arguments as written.
+ * `Error` has become `{ type, message, stack }` text and the cause chain, which the fingerprint is
+ * built on, is gone. The hook sees the arguments as written.
  *
  * This is the one integration that sits *in front of* the call it observes, so the contract is
  * strict: `method.apply` runs unconditionally, outside the guarded block. Capture cannot stop a log
@@ -35,7 +35,7 @@ export interface PinoOptions {
 export function pinoLogMethod(options: PinoOptions = {}) {
   const minimumLevel = options.minimumLevel ?? DEFAULT_MINIMUM_LEVEL;
 
-  return function sentinelLogMethod(
+  return function crashHealLogMethod(
     this: PinoLogger,
     args: unknown[],
     method: (...args: unknown[]) => void,

@@ -13,7 +13,7 @@ import { httpContext, safely } from './http';
  * ```
  */
 export function koaErrorListener() {
-  return function sentinelKoaError(error: unknown, ctx: KoaContext): void {
+  return function crashHealKoaError(error: unknown, ctx: KoaContext): void {
     try {
       captureError(error, safely(() => context(ctx)));
     } catch {
