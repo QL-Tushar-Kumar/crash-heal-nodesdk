@@ -3,6 +3,12 @@
   "version": "0.1.0",
   "description": "In-process error capture and deduplication for Node.js services. Emits structured, source-mapped stack frames, grouped by fingerprint.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/QL-Tushar-Kumar/crash-heal-nodesdk.git"
+  },
+  "homepage": "https://github.com/QL-Tushar-Kumar/crash-heal-nodesdk#readme",
+  "bugs": "https://github.com/QL-Tushar-Kumar/crash-heal-nodesdk/issues",
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",
   "exports": {
@@ -17,7 +23,8 @@
     "build": "tsc",
     "test": "npm run clean && npm run build && node --enable-source-maps --test dist/test/*.test.js",
     "clean": "rm -rf dist",
-    "prepack": "npm run clean && npm run build"
+    "//prepare": "Not prepack. `files` points at dist/, which is gitignored, so a consumer installing from the git URL gets a package with nothing in it unless npm builds after cloning — and only `prepare` runs on that path. It covers pack and publish too, so prepack is redundant.",
+    "prepare": "npm run clean && npm run build"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
