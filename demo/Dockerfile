@@ -19,7 +19,13 @@ COPY --from=sdk /app/dist ./dist
 
 WORKDIR /app/demo
 COPY demo/package.json ./
-RUN npm install --omit=dev --no-audit --no-fund
+# --ignore-scripts, because "crash-heal-nodesdk": "file:.." has a `prepare` script (needed so a
+# `github:` install builds itself — see src/'s package.json). npm runs `prepare` for any file:
+# dependency on install, but /app/dist above is already the correct, freshly built output from the
+# sdk stage; rebuilding it here would need devDependencies (tsc) that this lean final stage
+# deliberately does not carry. express and pino have no install-time scripts of their own, so
+# nothing here is actually skipped except that redundant rebuild.
+RUN npm install --omit=dev --ignore-scripts --no-audit --no-fund
 
 COPY demo/src ./src
 COPY demo/receiver.js ./receiver.js

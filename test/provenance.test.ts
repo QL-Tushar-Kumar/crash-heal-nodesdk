@@ -62,7 +62,7 @@ async function roundTrip(options: Record<string, unknown>): Promise<any> {
   const { port } = server.address() as { port: number };
 
   const transport = new HttpTransport({
-    endpoint: `http://127.0.0.1:${port}/v1/errors`,
+    webhookUrl: `http://127.0.0.1:${port}/v1/errors`,
     serviceName: 'orders-api',
     serviceVersion: '2.1.0',
     ...options,

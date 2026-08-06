@@ -27,7 +27,7 @@ services:
     ports:
       - "3000:3000"
     environment:
-      SENTINEL_ENDPOINT: "${SENTINEL_WEBHOOK_URL:-http://receiver:9000/v1/errors}"
+      SENTINEL_WEBHOOK_URL: "${SENTINEL_WEBHOOK_URL:-http://receiver:9000/v1/errors}"
       SENTINEL_SERVICE_NAME: "orders-api"
       SENTINEL_SERVICE_VERSION: "${APP_VERSION:-1.0.0}"
       SENTINEL_ENVIRONMENT: "demo"
@@ -65,7 +65,7 @@ services:
     ports:
       - "3001:3000"
     environment:
-      SENTINEL_ENDPOINT: "${SENTINEL_WEBHOOK_URL:-http://receiver:9000/v1/errors}"
+      SENTINEL_WEBHOOK_URL: "${SENTINEL_WEBHOOK_URL:-http://receiver:9000/v1/errors}"
       SENTINEL_SERVICE_NAME: "orders-api"
       SENTINEL_SERVICE_VERSION: "${APP_VERSION:-1.0.0}"
       SENTINEL_ENVIRONMENT: "demo"

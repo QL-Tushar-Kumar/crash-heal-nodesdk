@@ -137,8 +137,8 @@ export interface SentinelOptions {
    * has to infer the failing code from repository HEAD, which is not necessarily what was running.
    */
   includeCodeFrames?: boolean;
-  /** Where to POST. When unset, capture still works and onCapture still fires. */
-  endpoint?: string;
+  /** The webhook URL to POST reports to. When unset, capture still works and onCapture still fires. */
+  webhookUrl?: string;
   serviceName?: string;
   serviceVersion?: string;
   /**

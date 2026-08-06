@@ -19,7 +19,7 @@ export interface Transport {
 }
 
 export interface HttpTransportOptions {
-  endpoint: string;
+  webhookUrl: string;
   serviceName: string;
   serviceVersion: string;
   /**
@@ -39,14 +39,14 @@ export interface HttpTransportOptions {
 }
 
 export class HttpTransport implements Transport {
-  private readonly endpoint: string;
+  private readonly webhookUrl: string;
   private readonly service: Record<string, string | undefined>;
   private readonly serviceName: string;
   private readonly serviceVersion: string;
   private readonly timeoutMs: number;
 
   constructor(options: HttpTransportOptions) {
-    this.endpoint = options.endpoint;
+    this.webhookUrl = options.webhookUrl;
     this.serviceName = options.serviceName;
     this.serviceVersion = options.serviceVersion;
     this.timeoutMs = options.timeoutMs ?? 3000;
@@ -78,7 +78,7 @@ export class HttpTransport implements Transport {
     const { fingerprint, fingerprintInputs, dedup, ...captured } = error;
 
     try {
-      const response = await fetch(this.endpoint, {
+      const response = await fetch(this.webhookUrl, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -108,11 +108,11 @@ export class HttpTransport implements Transport {
       // check a rejected or misrouted webhook is indistinguishable from a delivered one, which is
       // precisely the failure an error reporter must not have.
       if (!response.ok) {
-        process.stderr.write(`[sentinel] endpoint returned ${response.status} ${response.statusText}\n`);
+        process.stderr.write(`[sentinel] webhook returned ${response.status} ${response.statusText}\n`);
         return false;
       }
       if (process.env.SENTINEL_DEBUG === 'true') {
-        process.stderr.write(`[sentinel] delivered ${response.status} to ${this.endpoint}\n`);
+        process.stderr.write(`[sentinel] delivered ${response.status} to ${this.webhookUrl}\n`);
       }
       return true;
     } catch (sendError) {

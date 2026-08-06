@@ -2,7 +2,7 @@
 
 In-process error capture and deduplication for Node.js services. Captures **structured,
 source-mapped stack frames**, groups them by fingerprint, and sends **one report per defect** to
-whatever endpoint you point it at.
+whatever webhook URL you point it at.
 
 Zero runtime dependencies. There is no collector and no server to run: the grouping happens inside
 the application process, so what leaves a pod is already deduplicated. A receiver finishes the job
@@ -64,7 +64,7 @@ npm install crash-heal-nodesdk
 
 ```bash
 NODE_OPTIONS="--enable-source-maps --require crash-heal-nodesdk/register" \
-SENTINEL_ENDPOINT=https://your-receiver/v1/errors \
+SENTINEL_WEBHOOK_URL=https://your-webhook \
 SENTINEL_SERVICE_NAME=orders-api \
 SENTINEL_SERVICE_VERSION=2.1.0 \
 node dist/app.js
@@ -105,7 +105,7 @@ try {
 
 | Variable | Default | Notes |
 |---|---|---|
-| `SENTINEL_ENDPOINT` | — | Where reports are POSTed. Unset means capture-only, no delivery |
+| `SENTINEL_WEBHOOK_URL` | — | The webhook URL reports are POSTed to. Unset means capture-only, no delivery |
 | `SENTINEL_SERVICE_NAME` | `unknown-service` | |
 | `SENTINEL_SERVICE_VERSION` | `0.0.0` | |
 | `SENTINEL_COMMIT` | `GIT_COMMIT` | Git SHA of the running build. See **Provenance** below. |

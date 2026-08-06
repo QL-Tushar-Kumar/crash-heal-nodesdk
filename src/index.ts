@@ -61,9 +61,9 @@ export function init(options: SentinelOptions = {}): void {
   runtime = {
     applicationRoots: options.applicationRoots ?? [process.cwd()],
     includeCodeFrames: options.includeCodeFrames !== false,
-    transport: options.endpoint
+    transport: options.webhookUrl
       ? new HttpTransport({
-          endpoint: options.endpoint,
+          webhookUrl: options.webhookUrl,
           serviceName: options.serviceName ?? 'unknown-service',
           serviceVersion: options.serviceVersion ?? '0.0.0',
           commit: options.commit,

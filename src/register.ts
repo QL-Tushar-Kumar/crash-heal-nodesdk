@@ -13,7 +13,7 @@
 import { init } from './index';
 
 init({
-  endpoint: process.env.SENTINEL_ENDPOINT,
+  webhookUrl: process.env.SENTINEL_WEBHOOK_URL,
   serviceName: process.env.SENTINEL_SERVICE_NAME,
   serviceVersion: process.env.SENTINEL_SERVICE_VERSION,
   commit: process.env.SENTINEL_COMMIT || process.env.GIT_COMMIT,
@@ -70,6 +70,6 @@ function positiveInt(value: string | undefined): number | undefined {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
-if (!process.env.SENTINEL_ENDPOINT) {
-  process.stderr.write('[sentinel] SENTINEL_ENDPOINT unset; capturing but not delivering\n');
+if (!process.env.SENTINEL_WEBHOOK_URL) {
+  process.stderr.write('[sentinel] SENTINEL_WEBHOOK_URL unset; capturing but not delivering\n');
 }
