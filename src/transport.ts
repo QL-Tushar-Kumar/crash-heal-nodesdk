@@ -1,4 +1,5 @@
 import type { CapturedError } from './types';
+import process from 'process';
 
 /**
  * Ships payloads to sentinel over plain HTTP JSON.
