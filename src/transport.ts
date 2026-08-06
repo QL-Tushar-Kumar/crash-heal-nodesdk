@@ -22,8 +22,16 @@ export interface HttpTransportOptions {
   endpoint: string;
   serviceName: string;
   serviceVersion: string;
-  /** Git SHA. Sentinel keys its claim on it when present and falls back to the version when not. */
+  /**
+   * Git SHA of the running build. Together with `repository` and `branch` this is everything a
+   * fixer agent needs to check out exactly the code that failed and cut a fix branch from it.
+   *
+   * The SHA matters more than the branch: by the time an agent acts, the branch head has usually
+   * moved, and branching from the head means fixing code that is not what crashed.
+   */
   commit?: string;
+  /** Branch the build came from — the base a fix branch and its PR should target. */
+  branch?: string;
   repository?: string;
   environment?: string;
   instance?: string;
@@ -46,6 +54,7 @@ export class HttpTransport implements Transport {
       name: options.serviceName,
       version: options.serviceVersion,
       commit: options.commit,
+      branch: options.branch,
       repository: options.repository,
       environment: options.environment,
       instance: options.instance ?? process.env.HOSTNAME,

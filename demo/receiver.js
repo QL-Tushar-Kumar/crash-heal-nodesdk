@@ -67,6 +67,10 @@ function upsert(payload) {
       fingerprint: key,
       service: payload.service?.name ?? 'unknown',
       version: payload.service?.version ?? 'unknown',
+      // Everything an agent needs to check out the code that actually failed and branch from it.
+      repository: payload.service?.repository ?? null,
+      commit: payload.service?.commit ?? null,
+      branch: payload.service?.branch ?? null,
       rootCause: root.type,
       message: root.message,
       where: root.where,

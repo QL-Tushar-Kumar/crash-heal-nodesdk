@@ -108,12 +108,54 @@ try {
 | `SENTINEL_ENDPOINT` | — | Where reports are POSTed. Unset means capture-only, no delivery |
 | `SENTINEL_SERVICE_NAME` | `unknown-service` | |
 | `SENTINEL_SERVICE_VERSION` | `0.0.0` | |
-| `SENTINEL_COMMIT` | — | Git SHA. Key the receiver's claim on this, which is what makes a fix verifiable against exactly the code that failed. Falls back to the version. |
+| `SENTINEL_COMMIT` | `GIT_COMMIT` | Git SHA of the running build. See **Provenance** below. |
+| `SENTINEL_BRANCH` | `BRANCH_NAME`, `GIT_BRANCH` | Branch the build came from |
 | `SENTINEL_REPOSITORY` | — | What the fixer agent clones |
 | `SENTINEL_ENVIRONMENT` | — | `production`, `staging`, … |
 | `SENTINEL_APPLICATION_ROOTS` | `process.cwd()` | Comma-separated. Application paths are reported relative to these. |
 | `SENTINEL_CAPTURE_UNHANDLED` | `true` | `false` disables the process handlers |
 | `SENTINEL_SPOOL_DIR` | OS temp dir | Where crash reports wait for the next start. **Use a volume that outlives the container.** |
+
+### Provenance — where a fix branch gets cut from
+
+Three fields answer "which code is this, and where do I branch from":
+
+```jsonc
+"service": {
+  "name": "orders-api", "version": "2.1.0",
+  "repository": "https://github.com/you/orders-api",
+  "commit": "9f2c4a1e8b7d6035f1a2b3c4d5e6f7089a0b1c2d",
+  "branch": "main",
+  "instance": "orders-api-7d4f9c8b5-x2kqp"      // pod name; HOSTNAME by default
+}
+```
+
+**The commit is the load-bearing one.** By the time an agent reacts, the branch head has usually
+moved — branching from the head means fixing code that is not what crashed, against line numbers
+that no longer match the frames in the report. Check out the SHA, cut the fix branch from there,
+target the PR at `branch`.
+
+Set them from whatever your pipeline exports. Jenkins:
+
+```groovy
+environment {
+  SENTINEL_COMMIT = "${env.GIT_COMMIT}"
+  SENTINEL_BRANCH = "${env.BRANCH_NAME}"     // or GIT_BRANCH
+}
+```
+
+`BRANCH_NAME` and `GIT_BRANCH` are also read directly if you already forward them, so a deployment
+template that passes them through needs no extra wiring. Two things to know:
+
+- These exist during the **build**, not inside the running container. Whatever deploys the image has
+  to pass them into the container environment under one name or the other.
+- The Jenkins git plugin sets `GIT_BRANCH` to a remote-tracking ref (`origin/main`), which is not a
+  branch a PR can target, so a leading `origin/` is stripped. Nothing else is touched — `feature/x`
+  keeps its slash.
+
+None of it enters the fingerprint. If it did, the same defect would claim separately per branch and
+per deploy, and you would get a fresh webhook for a known bug every release. There is a test on that
+input set rather than a comment.
 
 Note there is no equivalent of sentinel's `SENTINEL_APPLICATIONPACKAGES`. Node gives absolute
 paths, so "not `node_modules`, not `node:`" is a structural test rather than a hand-maintained

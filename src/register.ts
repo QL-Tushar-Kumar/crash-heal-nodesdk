@@ -16,7 +16,8 @@ init({
   endpoint: process.env.SENTINEL_ENDPOINT,
   serviceName: process.env.SENTINEL_SERVICE_NAME,
   serviceVersion: process.env.SENTINEL_SERVICE_VERSION,
-  commit: process.env.SENTINEL_COMMIT,
+  commit: process.env.SENTINEL_COMMIT || process.env.GIT_COMMIT,
+  branch: branchFromEnv(),
   repository: process.env.SENTINEL_REPOSITORY,
   environment: process.env.SENTINEL_ENVIRONMENT,
   applicationRoots: process.env.SENTINEL_APPLICATION_ROOTS
@@ -26,6 +27,23 @@ init({
   spoolDir: process.env.SENTINEL_SPOOL_DIR,
   dedup: dedupFromEnv(),
 });
+
+/**
+ * The branch the running build came from, so a fix branch can be cut from the right base.
+ *
+ * Falls back to Jenkins' own variable names, because a deployment template that already forwards
+ * `BRANCH_NAME` or `GIT_BRANCH` into the container then needs no extra wiring. Note that these are
+ * set during the *build*, not inside the running container — whatever deploys the image has to pass
+ * them through explicitly, under either name.
+ *
+ * `GIT_BRANCH` arrives from the Jenkins git plugin as a remote-tracking ref (`origin/main`). That
+ * is not a branch a PR can target, so a leading `origin/` is stripped. Nothing else is touched:
+ * `feature/x` keeps its slash.
+ */
+function branchFromEnv(): string | undefined {
+  const raw = process.env.SENTINEL_BRANCH || process.env.BRANCH_NAME || process.env.GIT_BRANCH;
+  return raw ? raw.replace(/^origin\//, '') : undefined;
+}
 
 /**
  * `SENTINEL_DEDUP=false` reports every occurrence; the two numbers tune the in-process gate.

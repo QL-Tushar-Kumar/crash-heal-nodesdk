@@ -147,6 +147,12 @@ export interface SentinelOptions {
    * cover many builds. Falls back to `serviceVersion` when unset.
    */
   commit?: string;
+  /**
+   * The branch the running build came from — the base a fix branch should be cut from and the PR
+   * targeted at. Never a fingerprint input: putting it in the hash would give every branch its own
+   * claim, so the same defect on `main` and on a release branch would look like two bugs.
+   */
+  branch?: string;
   repository?: string;
   environment?: string;
   /**

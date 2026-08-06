@@ -33,6 +33,12 @@ services:
       SENTINEL_ENVIRONMENT: "demo"
       SENTINEL_REPOSITORY: "https://github.com/qklabs/orders-api"
 
+      # Where a fix branch gets cut from. In a real deployment these come from the pipeline —
+      # Jenkins' GIT_COMMIT and BRANCH_NAME, passed into the container at deploy time. The SHA is
+      # the important one: the branch head will have moved by the time an agent acts.
+      SENTINEL_COMMIT: "${GIT_COMMIT:-}"
+      SENTINEL_BRANCH: "${GIT_BRANCH:-main}"
+
       # Where a fatal error is written so it survives the process that died. In Kubernetes this
       # must be a volume: a rescheduled pod gets a fresh writable layer and the crash is lost.
       SENTINEL_SPOOL_DIR: "/tmp/sentinel-spool"
