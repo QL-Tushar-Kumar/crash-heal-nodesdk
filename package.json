@@ -1,7 +1,7 @@
 {
   "name": "sentinel-node",
   "version": "0.1.0",
-  "description": "In-process error capture for Node.js services. Emits structured, source-mapped stack frames to sentinel.",
+  "description": "In-process error capture and deduplication for Node.js services. Emits structured, source-mapped stack frames, grouped by fingerprint.",
   "license": "MIT",
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",

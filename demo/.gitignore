@@ -1,0 +1,5 @@
+node_modules/
+.sentinel-spool/
+*.log
+.env
+package-lock.json

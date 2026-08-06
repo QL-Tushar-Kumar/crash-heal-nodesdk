@@ -24,7 +24,33 @@ init({
     : undefined,
   captureUnhandled: process.env.SENTINEL_CAPTURE_UNHANDLED !== 'false',
   spoolDir: process.env.SENTINEL_SPOOL_DIR,
+  dedup: dedupFromEnv(),
 });
+
+/**
+ * `SENTINEL_DEDUP=false` reports every occurrence; the two numbers tune the in-process gate.
+ *
+ * A malformed value falls back to the default rather than throwing. This runs during preload, so an
+ * exception here takes down the application at startup — an error reporter must never be the reason
+ * a service fails to boot.
+ */
+function dedupFromEnv() {
+  if (process.env.SENTINEL_DEDUP === 'false') {
+    return false as const;
+  }
+  return {
+    cooldownMs: positiveInt(process.env.SENTINEL_DEDUP_COOLDOWN_MS),
+    maxEntries: positiveInt(process.env.SENTINEL_DEDUP_MAX_ENTRIES),
+  };
+}
+
+function positiveInt(value: string | undefined): number | undefined {
+  if (!value) {
+    return undefined;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
 
 if (!process.env.SENTINEL_ENDPOINT) {
   process.stderr.write('[sentinel] SENTINEL_ENDPOINT unset; capturing but not delivering\n');

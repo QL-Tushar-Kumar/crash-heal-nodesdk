@@ -1,0 +1,8 @@
+# The build context is the repository root — see demo/Dockerfile.
+node_modules/
+demo/node_modules/
+dist/
+.git/
+*.log
+.env
+.sentinel-spool/

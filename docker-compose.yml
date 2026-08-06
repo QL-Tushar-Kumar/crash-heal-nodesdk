@@ -1,0 +1,72 @@
+# The whole stack: a Node service that fails on purpose, and something to receive what it reports.
+#
+#   docker compose up -d --build   &&   ./demo.sh
+#
+# There is no separate collector or dedup server. The SDK fingerprints and deduplicates inside each
+# application process, so what leaves a pod is already one report per defect. `receiver` stands in
+# for whatever finishes the job — see demo/receiver.js, which is the whole of cross-pod dedup.
+services:
+  # Replace this with your own endpoint. It exists so the demo runs standalone.
+  receiver:
+    build:
+      context: .
+      dockerfile: demo/Dockerfile
+    image: orders-api:1.0.0
+    container_name: receiver
+    command: ["node", "receiver.js"]
+    ports:
+      - "9000:9000"
+    environment:
+      PORT: "9000"
+
+  orders-api:
+    build:
+      context: .
+      dockerfile: demo/Dockerfile
+    image: orders-api:1.0.0
+    container_name: orders-api
+    ports:
+      - "3000:3000"
+    environment:
+      SENTINEL_ENDPOINT: "http://receiver:9000/v1/errors"
+      SENTINEL_SERVICE_NAME: "orders-api"
+      SENTINEL_SERVICE_VERSION: "${APP_VERSION:-1.0.0}"
+      SENTINEL_ENVIRONMENT: "demo"
+      SENTINEL_REPOSITORY: "https://github.com/qklabs/orders-api"
+
+      # Where a fatal error is written so it survives the process that died. In Kubernetes this
+      # must be a volume: a rescheduled pod gets a fresh writable layer and the crash is lost.
+      SENTINEL_SPOOL_DIR: "/tmp/sentinel-spool"
+
+      # How long a reported defect stays suppressed in this process. Ten seconds so the demo can
+      # show a still-firing defect being re-reported; fifteen minutes is the default.
+      SENTINEL_DEDUP_COOLDOWN_MS: "${DEDUP_COOLDOWN_MS:-10000}"
+
+      PORT: "3000"
+    depends_on:
+      - receiver
+    restart: unless-stopped
+
+  # A second instance of the same service, to show the one thing a per-pod gate cannot do: both
+  # pods report the same defect independently, and only the receiver can collapse the two.
+  #   docker compose --profile fleet up -d
+  orders-api-2:
+    build:
+      context: .
+      dockerfile: demo/Dockerfile
+    image: orders-api:1.0.0
+    container_name: orders-api-2
+    profiles: ["fleet"]
+    ports:
+      - "3001:3000"
+    environment:
+      SENTINEL_ENDPOINT: "http://receiver:9000/v1/errors"
+      SENTINEL_SERVICE_NAME: "orders-api"
+      SENTINEL_SERVICE_VERSION: "${APP_VERSION:-1.0.0}"
+      SENTINEL_ENVIRONMENT: "demo"
+      SENTINEL_SPOOL_DIR: "/tmp/sentinel-spool"
+      SENTINEL_DEDUP_COOLDOWN_MS: "${DEDUP_COOLDOWN_MS:-10000}"
+      PORT: "3000"
+    depends_on:
+      - receiver
+    restart: unless-stopped

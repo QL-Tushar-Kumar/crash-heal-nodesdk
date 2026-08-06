@@ -1,10 +1,18 @@
 # sentinel-node
 
-In-process error capture for Node.js services. Emits **structured, source-mapped stack frames** to
-[sentinel](../sentinel), which fingerprints, deduplicates, classifies and forwards real defects
-to a fixer agent.
+In-process error capture and deduplication for Node.js services. Captures **structured,
+source-mapped stack frames**, groups them by fingerprint, and sends **one report per defect** to
+whatever endpoint you point it at.
 
-Zero runtime dependencies.
+Zero runtime dependencies. There is no collector and no server to run: the grouping happens inside
+the application process, so what leaves a pod is already deduplicated. A receiver finishes the job
+with a single upsert on `fingerprint` — see [Deduplication](#deduplication) for what does and does
+not survive a per-process gate, and [`demo/receiver.js`](demo/receiver.js) for the whole of it in
+forty lines.
+
+```bash
+docker compose up -d --build && ./demo.sh   # a service that fails on purpose, and a receiver
+```
 
 ---
 
@@ -56,13 +64,25 @@ npm install sentinel-node
 
 ```bash
 NODE_OPTIONS="--enable-source-maps --require sentinel-node/register" \
-SENTINEL_ENDPOINT=http://sentinel-host:8080/v1/errors \
+SENTINEL_ENDPOINT=https://your-receiver/v1/errors \
 SENTINEL_SERVICE_NAME=orders-api \
 SENTINEL_SERVICE_VERSION=2.1.0 \
 node dist/app.js
 ```
 
 That is the whole integration — no code change. `--require` is Node's `-javaagent`.
+
+Everything else is optional and defaulted:
+
+| Variable | Default | |
+|---|---|---|
+| `SENTINEL_DEDUP` | on | `false` reports every occurrence |
+| `SENTINEL_DEDUP_COOLDOWN_MS` | `900000` | how long a reported defect stays suppressed |
+| `SENTINEL_DEDUP_MAX_ENTRIES` | `500` | fingerprints tracked before LRU eviction |
+| `SENTINEL_SPOOL_DIR` | OS temp | where a fatal error is written so it outlives the process |
+| `SENTINEL_COMMIT` | — | git SHA; identifies exactly the code that failed |
+| `SENTINEL_CAPTURE_UNHANDLED` | on | `false` skips the process-level handlers |
+| `SENTINEL_APPLICATION_ROOTS` | `cwd` | comma-separated dirs that count as your code |
 
 > **`--enable-source-maps` is load-bearing on TypeScript.** Without it Node never loads the maps,
 > `findSourceMap()` returns undefined, and every reported location points into `dist/`. Verified on
@@ -85,10 +105,10 @@ try {
 
 | Variable | Default | Notes |
 |---|---|---|
-| `SENTINEL_ENDPOINT` | — | `http://sentinel-host:8080/v1/errors`. Unset means capture-only, no delivery |
+| `SENTINEL_ENDPOINT` | — | Where reports are POSTed. Unset means capture-only, no delivery |
 | `SENTINEL_SERVICE_NAME` | `unknown-service` | |
 | `SENTINEL_SERVICE_VERSION` | `0.0.0` | |
-| `SENTINEL_COMMIT` | — | Git SHA. Sentinel keys its claim on this, which is what makes a fix verifiable against exactly the code that failed. Falls back to the version. |
+| `SENTINEL_COMMIT` | — | Git SHA. Key the receiver's claim on this, which is what makes a fix verifiable against exactly the code that failed. Falls back to the version. |
 | `SENTINEL_REPOSITORY` | — | What the fixer agent clones |
 | `SENTINEL_ENVIRONMENT` | — | `production`, `staging`, … |
 | `SENTINEL_APPLICATION_ROOTS` | `process.cwd()` | Comma-separated. Application paths are reported relative to these. |
@@ -180,8 +200,9 @@ and `/app/src/config.ts` does not.
 **`mechanism`** — `unhandledRejection` implies a fix pattern that does not exist in Java at all: a
 missing `await` or a missing `.catch()`.
 
-`Frame` and `ExceptionInfo` otherwise mirror sentinel's Java records, so the server consumes them
-without a translation layer — and skips `parse/` entirely, since there is no string to parse.
+`Frame` and `ExceptionInfo` are flat, boring JSON on purpose. Nothing about the shape assumes a
+particular receiver: it is what a stack trace looks like once it has been parsed, so a receiver
+never has to reverse-engineer a formatted string.
 
 ---
 
@@ -307,6 +328,44 @@ The algorithm is a byte-identical port of sentinel's Java `fingerprint` package,
 running server. A change to one is a change to both, or a mixed fleet splits one defect into two
 claims. One known divergence: sentinel redacts before it normalises, so a message carrying a
 detected secret hashes differently on the two sides.
+
+## The demo
+
+[`demo/`](demo/) is an ordinary Express service with real bugs left in it — a missing existence
+check, an index into an empty array, a caught-and-logged JSON parse failure. It depends on the SDK
+by relative path, so a change here is one `docker compose up --build` away from being exercised.
+
+```bash
+docker compose up -d --build && ./demo.sh
+```
+
+```
+15 errors happened in the application
+3 reports left the pod
+the rest were counted and dropped in-process — no server involved
+
+FINGERPRINT           N  PODS  ROOT CAUSE                 WHERE
+--------------------------------------------------------------------------------------------
+12207a8fe4478ea3     14     1  TypeError                  src/orders.js:19
+1a79feb8c5afc8e6      1     1  TypeError                  src/orders.js:27
+8c0e804a902cf056      1     1  SyntaxError                src/orders.js:45
+
+16 occurrences accounted for, delivered in 4 reports, grouped into 3 defects
+```
+
+`N` is 14 rather than 1 because the count catches up: the first report leaves when exactly one
+occurrence has happened, and the eleven behind it travel on the next one after the cooldown. The
+volume is deferred, never discarded.
+
+To see the case a per-process gate cannot handle, start a second instance:
+
+```bash
+docker compose --profile fleet up -d
+```
+
+Both pods report the same defect independently — `NEW` from one, `DUP` from the other — and the
+receiver collapses them into one claim across two pods. That is the join no amount of in-process
+work can do.
 
 ## Logger integrations
 
@@ -566,6 +625,12 @@ Not done yet:
   no usable fingerprint and cannot be classified. `Error.isError` is the fix and is available on
   Node 20+.
 
-Done since this list was first written, and no longer gaps: the `/v1/errors` endpoint (structured
-frames bypass `parse/` entirely), and the server-side Node classifier rules (`ECONNREFUSED` →
-DEPENDENCY, `ER_DUP_ENTRY` → DATA, `ETIMEDOUT` → DEPENDENCY, and the rest, overridable in config).
+Done since this list was first written, and no longer gaps: structured frames on the wire (no
+formatted string for anyone to parse), and in-process fingerprinting and deduplication.
+
+**Classification is not here.** Whether a failure is a code defect, a saturation event
+(`ECONNREFUSED` under load, pool exhaustion) or a dependency outage decides whether it should reach
+a code-fixing agent at all — routing a connection-pool timeout to something that opens PRs is the
+expensive mistake. The SDK reports `code` and every own property on the error, which is what such a
+rule table needs; the table itself belongs at the receiver, where it can be changed without
+redeploying the fleet.
