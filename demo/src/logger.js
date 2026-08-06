@@ -1,5 +1,5 @@
 const pino = require('pino');
-const { pinoLogMethod } = require('sentinel-node');
+const { pinoLogMethod } = require('crash-heal-nodesdk');
 
 // The hook forwards every log call untouched; it only watches for an Error at
 // error level and above. Child loggers inherit it.

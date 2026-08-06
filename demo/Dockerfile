@@ -10,7 +10,7 @@ RUN npm install --no-audit --no-fund && npm run build
 
 FROM node:24-alpine
 
-# The SDK lands one directory above the app, which is what `"sentinel-node": "file:.."` resolves
+# The SDK lands one directory above the app, which is what `"crash-heal-nodesdk": "file:.."` resolves
 # to. Only the built output and the manifest are copied — `files` in package.json is `dist/src`,
 # so nothing else would be published either.
 WORKDIR /app
@@ -32,4 +32,4 @@ EXPOSE 3000
 # is not optional for a build that emits to dist/ — without it every reported location points at
 # compiled output.
 USER node
-CMD ["node", "--enable-source-maps", "--require", "sentinel-node/register", "src/server.js"]
+CMD ["node", "--enable-source-maps", "--require", "crash-heal-nodesdk/register", "src/server.js"]

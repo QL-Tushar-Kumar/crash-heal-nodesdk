@@ -1,7 +1,7 @@
 /**
  * Preload entry point — Node's answer to `-javaagent`.
  *
- *   NODE_OPTIONS="--enable-source-maps --require sentinel-node/register" node app.js
+ *   NODE_OPTIONS="--enable-source-maps --require crash-heal-nodesdk/register" node app.js
  *
  * Running before user code is what makes the stack-trace hook reliable: it is installed before any
  * application Error exists and before any other library can claim `Error.prepareStackTrace`.

@@ -8,7 +8,7 @@ import type { CapturedError } from './types';
 const MAX_SPOOLED = 50;
 
 export function defaultSpoolDir(): string {
-  return join(tmpdir(), 'sentinel-node-spool');
+  return join(tmpdir(), 'crash-heal-spool');
 }
 
 /**

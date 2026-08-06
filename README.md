@@ -1,4 +1,4 @@
-# sentinel-node
+# crash-heal-nodesdk
 
 In-process error capture and deduplication for Node.js services. Captures **structured,
 source-mapped stack frames**, groups them by fingerprint, and sends **one report per defect** to
@@ -59,11 +59,11 @@ instead of reverse-engineering a formatted string.
 ## Quick start
 
 ```bash
-npm install sentinel-node
+npm install crash-heal-nodesdk
 ```
 
 ```bash
-NODE_OPTIONS="--enable-source-maps --require sentinel-node/register" \
+NODE_OPTIONS="--enable-source-maps --require crash-heal-nodesdk/register" \
 SENTINEL_ENDPOINT=https://your-receiver/v1/errors \
 SENTINEL_SERVICE_NAME=orders-api \
 SENTINEL_SERVICE_VERSION=2.1.0 \
@@ -92,7 +92,7 @@ Everything else is optional and defaulted:
 For handled errors, the `catch`-block case:
 
 ```ts
-import { captureError } from 'sentinel-node';
+import { captureError } from 'crash-heal-nodesdk';
 
 try {
   await chargeCard(order);
@@ -222,7 +222,7 @@ see essentially nothing from your routes.
 **One line fixes it**, registered after your routes:
 
 ```ts
-import { expressErrorHandler } from 'sentinel-node';
+import { expressErrorHandler } from 'crash-heal-nodesdk';
 
 app.use(expressErrorHandler());   // Express 4 and 5, Connect, anything Connect-compatible
 ```
@@ -257,8 +257,8 @@ Both work, and the same package serves both. Verified on a `"type": "module"` pr
 imports, capture, request context, source-mapped app frames and code frames all behave identically.
 
 ```bash
-node --require sentinel-node/register app.js     # CommonJS
-node --import  sentinel-node/register app.mjs    # ESM (--require also works)
+node --require crash-heal-nodesdk/register app.js     # CommonJS
+node --import  crash-heal-nodesdk/register app.mjs    # ESM (--require also works)
 ```
 
 Note that ESM reports a frame's file as a `file://` URL where CommonJS reports a path. That is
@@ -271,7 +271,7 @@ pinning it.
 Fastify and Koa ship too:
 
 ```ts
-import { fastifyOnError, koaErrorListener } from 'sentinel-node';
+import { fastifyOnError, koaErrorListener } from 'crash-heal-nodesdk';
 
 fastify.addHook('onError', fastifyOnError());   // Fastify 4 and 5
 app.on('error', koaErrorListener());            // Koa
@@ -375,7 +375,7 @@ in this package, so pino and winston get their own.
 
 ```ts
 import pino from 'pino';
-import { pinoLogMethod, winstonErrorListener } from 'sentinel-node';
+import { pinoLogMethod, winstonErrorListener } from 'crash-heal-nodesdk';
 
 const logger = pino({ hooks: { logMethod: pinoLogMethod() } });   // child loggers inherit it
 
@@ -477,7 +477,7 @@ application actually uses.
 
 Measured on identical errors against `@opentelemetry/sdk-trace-node` and `span.recordException()`:
 
-| | OTel | sentinel-node |
+| | OTel | crash-heal-nodesdk |
 |---|---|---|
 | Exception type / message | ✅ (type uses `err.code`, so ENOENT) | ✅ |
 | Stack positions source-mapped | ✅ *with `--enable-source-maps`* | ✅ |

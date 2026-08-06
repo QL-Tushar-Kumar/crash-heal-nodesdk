@@ -1,5 +1,5 @@
 const express = require('express');
-const { expressErrorHandler } = require('sentinel-node');
+const { expressErrorHandler } = require('crash-heal-nodesdk');
 
 const logger = require('./logger');
 const orders = require('./orders');
