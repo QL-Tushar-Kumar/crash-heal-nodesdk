@@ -1,3 +1,5 @@
+import type { DedupInfo, DedupOptions } from './dedup';
+
 /**
  * The wire model. These shapes mirror sentinel's Java records deliberately, so the server can
  * consume them without a translation layer: Frame -> dev.tushar.sentinel.model.Frame,
@@ -95,6 +97,23 @@ export interface CapturedError {
   timestamp: string;
   /** Arbitrary user context merged into the payload. Redacted server-side, not here. */
   context: Record<string, unknown>;
+  /**
+   * The grouping key, stamped on at delivery. Absent when dedup is disabled.
+   *
+   * Hoisted to the top level of the wire payload so a receiver can dedup on one column without
+   * having to understand anything else in here.
+   */
+  fingerprint?: string;
+  /** What the in-process gate saw before letting this one through. */
+  dedup?: DedupInfo;
+  /**
+   * The strings that produced `fingerprint`, in hash order.
+   *
+   * Carried so a receiver can recompute or audit the key rather than trusting it. A hash computed
+   * in the SDK needs an application redeploy to change; a receiver holding the inputs can regroup
+   * without touching the fleet.
+   */
+  fingerprintInputs?: string[];
 }
 
 export interface SentinelOptions {
@@ -137,6 +156,20 @@ export interface SentinelOptions {
    * outlives the container or the crash that killed it is lost on restart.
    */
   spoolDir?: string;
-  /** Escape hatch for tests and for callers who want to ship the payload themselves. */
+  /**
+   * In-process deduplication. On by default; pass `false` to report every occurrence.
+   *
+   * Leave it on even when reporting to a server that dedups too. The two gates suppress different
+   * things — this one kills repeats inside one process, a central table kills the fan-out across
+   * pods — and running both is what lets the central one be a plain upsert instead of a rate
+   * limiter.
+   */
+  dedup?: DedupOptions | false;
+  /**
+   * Escape hatch for tests and for callers who want to ship the payload themselves.
+   *
+   * Fires only for occurrences that pass the dedup gate, so a custom sink sees exactly what the
+   * transport would have sent.
+   */
   onCapture?: (error: CapturedError) => void;
 }

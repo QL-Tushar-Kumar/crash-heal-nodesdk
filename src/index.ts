@@ -1,4 +1,6 @@
 import { buildChain, rootCause } from './chain';
+import { DedupStore } from './dedup';
+import { fingerprint as fingerprintOf } from './fingerprint';
 import { installStackTraceHook } from './frames';
 import { installHandlers } from './handlers';
 import { defaultSpoolDir, drain, spool } from './spool';
@@ -7,6 +9,18 @@ import type { CapturedError, SentinelOptions } from './types';
 
 export type { CapturedError, ExceptionInfo, Frame, SentinelOptions } from './types';
 export { buildChain, rootCause } from './chain';
+export {
+  DedupStore,
+  type DedupDecision,
+  type DedupInfo,
+  type DedupOptions,
+} from './dedup';
+export {
+  fingerprint,
+  normalizeMessage,
+  significantFrames,
+  type Fingerprint,
+} from './fingerprint';
 export { framesFor, installStackTraceHook } from './frames';
 export {
   expressErrorHandler,
@@ -26,6 +40,7 @@ interface Runtime {
   applicationRoots: string[];
   includeCodeFrames: boolean;
   transport: Transport | null;
+  dedup: DedupStore | null;
   onCapture: ((error: CapturedError) => void) | null;
 }
 
@@ -56,6 +71,7 @@ export function init(options: SentinelOptions = {}): void {
           environment: options.environment,
         })
       : null,
+    dedup: options.dedup === false ? null : new DedupStore(options.dedup ?? {}),
     onCapture: options.onCapture ?? null,
   };
 
@@ -95,13 +111,44 @@ export function build(
 
 /** @returns whether sentinel accepted it — the spool needs this to know what it may delete. */
 async function deliver(error: CapturedError): Promise<boolean> {
-  runtime?.onCapture?.(error);
+  const gated = stamp(error);
+  // Suppressed by the in-process gate: this defect has already been reported and is still inside
+  // its cooldown. Accepted, not failed — a drained crash report must not be spooled forever just
+  // because the live process had already seen the same fingerprint.
+  if (!gated) {
+    return true;
+  }
+
+  runtime?.onCapture?.(gated);
   // No endpoint configured: capture still runs and onCapture has already fired, so there is nothing
   // left to retry. Reporting failure would spool forever against a sink that does not exist.
   if (!runtime?.transport) {
     return true;
   }
-  return runtime.transport.send(error);
+  return runtime.transport.send(gated);
+}
+
+/**
+ * Attaches the grouping key and asks the in-process gate whether this occurrence is worth sending.
+ *
+ * @returns the payload to send, or null when it should be dropped.
+ */
+function stamp(error: CapturedError): CapturedError | null {
+  if (!runtime?.dedup) {
+    return error;
+  }
+  const key = fingerprintOf(error.chain);
+  const decision = runtime.dedup.record(key.hash);
+  if (!decision.report) {
+    return null;
+  }
+  const { report, ...info } = decision;
+  return {
+    ...error,
+    fingerprint: key.hash,
+    fingerprintInputs: [key.rootCauseType, key.normalizedMessage, ...key.topFrames],
+    dedup: info,
+  };
 }
 
 /**

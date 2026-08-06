@@ -63,6 +63,11 @@ export class HttpTransport implements Transport {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
+    // Hoisted out of `error` rather than left nested inside it. A receiver that wants nothing from
+    // this but deduplication should be able to read one top-level field and upsert on it, without
+    // parsing a cause chain it has no interest in.
+    const { fingerprint, fingerprintInputs, dedup, ...captured } = error;
+
     try {
       const response = await fetch(this.endpoint, {
         method: 'POST',
@@ -70,6 +75,8 @@ export class HttpTransport implements Transport {
           'content-type': 'application/json',
           'x-sentinel-service': this.serviceName,
           'x-sentinel-service-version': this.serviceVersion,
+          // Also a header, so a receiver can route or drop on the key without reading the body.
+          ...(fingerprint ? { 'x-sentinel-fingerprint': fingerprint } : {}),
         },
         body: JSON.stringify({
           service: this.service,
@@ -80,7 +87,10 @@ export class HttpTransport implements Transport {
             version: process.version,
             pid: process.pid,
           },
-          error,
+          fingerprint,
+          fingerprintInputs,
+          dedup,
+          error: captured,
         }),
         signal: controller.signal,
       });

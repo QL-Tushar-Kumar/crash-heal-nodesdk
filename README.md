@@ -108,6 +108,13 @@ exist here.
 {
   "service": { "name": "orders-api", "version": "2.1.0" },
   "runtime": { "language": "nodejs", "version": "v24.12.0", "pid": 4711 },
+
+  // The grouping key, and what the in-process gate saw before letting this one through. Also sent
+  // as the `x-sentinel-fingerprint` header, so a receiver can dedup without reading the body.
+  "fingerprint": "aac734ec6c4e31ca",
+  "fingerprintInputs": ["Error", "Order <NUM> not found", "src/orders.js#loadOrder:41"],
+  "dedup": { "occurrences": 1, "suppressed": 0, "firstSeen": "…", "lastSeen": "…" },
+
   "error": {
     "mechanism": "unhandledRejection",       // | uncaughtException | handled
     "timestamp": "2026-08-03T…",
@@ -258,6 +265,48 @@ catch(err: unknown) { captureError(err); throw err; }
 // BullMQ and other job queues
 worker.on('failed', (job, err) => captureError(err, { 'job.name': job?.name, 'job.id': job?.id }));
 ```
+
+## Deduplication
+
+On by default. Every occurrence is fingerprinted in-process and only the first of each is sent; the
+rest are counted, not delivered.
+
+```ts
+init({
+  dedup: {
+    cooldownMs: 15 * 60 * 1000,  // re-report a still-firing defect this often. Default 15 min.
+    maxEntries: 500,             // distinct fingerprints tracked before LRU eviction. Default 500.
+  },
+});
+
+init({ dedup: false });          // report every occurrence
+```
+
+Measured on the bundled demo: **15 occurrences of 3 defects leave the pod as 3 POSTs.** Production
+ratios are far higher — the volume in an error stream is overwhelmingly one defect repeating inside
+one process, and that needs no coordination to suppress.
+
+The fingerprint is `sha256(rootCauseType | normalizedMessage | top-5 application frames)`, truncated
+to 16 hex chars. Business values never enter it: `Order 88213 not found` and `Order 90114 not found`
+are one key. Vendor frames are excluded, so an Express upgrade does not re-fingerprint the codebase.
+Frames V8 recovered across an `await` are excluded too — they appear or not according to how the
+*caller* was written, which would otherwise split one defect in two.
+
+**What a per-process gate cannot do**, and what therefore belongs at the receiver:
+
+| | |
+|---|---|
+| Collapse across pods | N pods hitting one defect send N reports. Upsert on `fingerprint` at the receiver. |
+| Survive a restart | A crash-looping pod re-reports every boot — exactly when volume is highest. `dedup.occurrences` and `firstSeen` let the receiver tell a re-report from a new defect. |
+| Remember a fix was attempted | "A PR was opened for this key at v1.0.3 and it came back" is claim history, not dedup. |
+
+`fingerprintInputs` carries the exact strings that produced the hash, so a receiver can recompute or
+regroup without redeploying the fleet — the one real cost of hashing in the SDK rather than centrally.
+
+The algorithm is a byte-identical port of sentinel's Java `fingerprint` package, verified against a
+running server. A change to one is a change to both, or a mixed fleet splits one defect into two
+claims. One known divergence: sentinel redacts before it normalises, so a message carrying a
+detected secret hashes differently on the two sides.
 
 ## Logger integrations
 
@@ -470,8 +519,9 @@ telemetry. Every failure path ends in a stderr line.
 ## Status
 
 v0.1.0. Capture, chain walking, source mapping, error properties, code frames, package attribution,
-async-frame marking, the crash spool and HTTP JSON delivery are implemented and tested
-(`npm test`, 69 tests). Integrations: Express, Fastify, Koa, pino, winston.
+async-frame marking, fingerprinting, in-process deduplication, the crash spool and HTTP JSON
+delivery are implemented and tested (`npm test`, 99 tests). Integrations: Express, Fastify, Koa,
+pino, winston.
 
 Verified end to end on Node 24 — a TypeScript app with an unhandled rejection delivers:
 
