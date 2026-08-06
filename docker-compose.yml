@@ -1,12 +1,11 @@
-# The whole stack: a Node service that fails on purpose, and something to receive what it reports.
+# One Node process per pod: capture, fingerprint, deduplicate, POST straight to the webhook.
+# There is no collector and no dedup server in between.
 #
-#   docker compose up -d --build   &&   ./demo.sh
+#   SENTINEL_WEBHOOK_URL=https://your-webhook docker compose up -d --build   &&   ./demo.sh
 #
-# There is no separate collector or dedup server. The SDK fingerprints and deduplicates inside each
-# application process, so what leaves a pod is already one report per defect. `receiver` stands in
-# for whatever finishes the job — see demo/receiver.js, which is the whole of cross-pod dedup.
+# With no URL set it falls back to the local `receiver` container so the demo runs offline. That
+# container is a stand-in for the webhook, nothing more.
 services:
-  # Replace this with your own endpoint. It exists so the demo runs standalone.
   receiver:
     build:
       context: .
@@ -28,7 +27,7 @@ services:
     ports:
       - "3000:3000"
     environment:
-      SENTINEL_ENDPOINT: "http://receiver:9000/v1/errors"
+      SENTINEL_ENDPOINT: "${SENTINEL_WEBHOOK_URL:-http://receiver:9000/v1/errors}"
       SENTINEL_SERVICE_NAME: "orders-api"
       SENTINEL_SERVICE_VERSION: "${APP_VERSION:-1.0.0}"
       SENTINEL_ENVIRONMENT: "demo"
@@ -60,7 +59,7 @@ services:
     ports:
       - "3001:3000"
     environment:
-      SENTINEL_ENDPOINT: "http://receiver:9000/v1/errors"
+      SENTINEL_ENDPOINT: "${SENTINEL_WEBHOOK_URL:-http://receiver:9000/v1/errors}"
       SENTINEL_SERVICE_NAME: "orders-api"
       SENTINEL_SERVICE_VERSION: "${APP_VERSION:-1.0.0}"
       SENTINEL_ENVIRONMENT: "demo"
