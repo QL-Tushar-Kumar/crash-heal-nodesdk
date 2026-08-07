@@ -139,6 +139,11 @@ export interface CrashHealOptions {
   webhookUrl?: string;
   /** `X-Api-Key` header the receiver expects, typically `<projectId>.<secret>`. */
   apiKey?: string;
+  /**
+   * Which service this is. Recorded, but **not sent by the built-in transport** — the ingest API
+   * has no field for it, and inventing one would be a field the receiver rejects rather than
+   * ignores. Reaches a custom `Transport` unchanged.
+   */
   serviceName?: string;
   serviceVersion?: string;
   /**
@@ -150,9 +155,9 @@ export interface CrashHealOptions {
   repoName?: string;
   repoOwner?: string;
   /**
-   * The git SHA of the running build. Key the receiver's claim on it: that is what makes a fix
-   * verifiable — a SHA identifies exactly the code that failed, where a version like `1.0.0` may
-   * cover many builds. Falls back to `serviceVersion` when unset.
+   * The git SHA of the running build, sent as `commitHash`. This is what makes a fix verifiable —
+   * a SHA identifies exactly the code that failed, where a version like `1.0.0` may cover many
+   * builds.
    */
   commit?: string;
   /**
@@ -161,7 +166,15 @@ export interface CrashHealOptions {
    * claim, so the same defect on `main` and on a release branch would look like two bugs.
    */
   branch?: string;
+  /**
+   * The repository URL. Read to derive `repoName`/`repoOwner`; not sent as a field of its own,
+   * because the ingest API has none.
+   */
   repository?: string;
+  /**
+   * `production`, `staging`, … Recorded, but not sent by the built-in transport — same reason as
+   * `serviceName`.
+   */
   environment?: string;
   /**
    * Where crash reports are written so they survive the process.

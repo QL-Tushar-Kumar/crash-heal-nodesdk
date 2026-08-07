@@ -4,11 +4,10 @@ In-process error capture and deduplication for Node.js services. Captures **stru
 source-mapped stack frames**, groups them by fingerprint, and sends **one report per defect** to
 whatever webhook URL you point it at.
 
-Zero runtime dependencies. There is no collector and no server to run: the grouping happens inside
-the application process, so what leaves a pod is already deduplicated. A receiver finishes the job
-with a single upsert on `fingerprint` — see [Deduplication](#deduplication) for what does and does
-not survive a per-process gate, and [`demo/receiver.js`](demo/receiver.js) for the whole of it in
-forty lines.
+Zero runtime dependencies. There is no collector and no agent to run: the grouping happens inside
+the application process, so what leaves a pod is already deduplicated. See
+[Deduplication](#deduplication) for what a per-process gate can and cannot do, and
+[`demo/receiver.js`](demo/receiver.js) for a stand-in ingest endpoint to run it against.
 
 ```bash
 docker compose up -d --build && ./demo.sh   # a service that fails on purpose, and a receiver
@@ -121,34 +120,26 @@ try {
 
 ### Provenance — where a fix branch gets cut from
 
-These fields answer "which code is this, and where do I branch from" — sent both flattened at the
-top level, for a receiver whose ingest API expects exactly that, and nested under `service`, which
-is where this library has always put them:
+Four fields answer "which code is this, and where do I branch from":
 
 ```jsonc
 {
-  "repoName": "orders-api", "repoOwner": "you",
+  "repoName": "orders-api",
+  "repoOwner": "you",
   "commitHash": "9f2c4a1e8b7d6035f1a2b3c4d5e6f7089a0b1c2d",
-  "branchName": "main",
-
-  "service": {
-    "name": "orders-api", "version": "2.1.0",
-    "repository": "https://github.com/you/orders-api",
-    "commit": "9f2c4a1e8b7d6035f1a2b3c4d5e6f7089a0b1c2d",
-    "branch": "main",
-    "instance": "orders-api-7d4f9c8b5-x2kqp"      // pod name; HOSTNAME by default
-  }
+  "branchName": "main"
 }
 ```
 
 `repoName`/`repoOwner` are parsed out of `CRASH_HEAL_REPOSITORY` when it's a GitHub URL — set
 `CRASH_HEAL_REPO_NAME`/`CRASH_HEAL_REPO_OWNER` directly for anything the parser doesn't recognise
-(GitLab, Bitbucket, a self-hosted remote).
+(GitLab, Bitbucket, a self-hosted remote). The URL itself is not sent; only the two parsed halves,
+which is what the API has fields for.
 
 **The commit is the load-bearing one.** By the time an agent reacts, the branch head has usually
 moved — branching from the head means fixing code that is not what crashed, against line numbers
 that no longer match the frames in the report. Check out the SHA, cut the fix branch from there,
-target the PR at `branchName`/`branch`.
+target the PR at `branchName`.
 
 Set them from whatever your pipeline exports. Jenkins:
 
@@ -181,71 +172,55 @@ exist here.
 
 ## What gets sent
 
-The built-in HTTP transport POSTs a payload that is the union of two shapes, not a choice between
-them: the flat, single-exception fields a typical ingest API expects, and the full structured
-capture this library has always produced. A receiver that only reads the first half loses nothing
-by ignoring the rest.
+The built-in HTTP transport POSTs the ingest API's documented fields, and nothing else:
 
 ```jsonc
 {
-  // Flat, single-exception fields — what a typical ingest API wants.
-  "repoName": "orders-api", "repoOwner": "you",
+  "repoName": "orders-api",
+  "repoOwner": "you",
   "errorMessage": "ENOENT: no such file or directory, open '/app/config/production.json'",
   "exceptionType": "Error",
   "stackTrace": [                          // innermost (crash location) first
     { "fileName": "src/config.ts", "lineNumber": 7, "functionName": "loadConfig" }
   ],
-  "rawTrace": "Error: order-service failed to start\nCaused by: Error: ENOENT: …\n    at loadConfig (src/config.ts:7)",
+  "rawTrace": "Error: order-service failed to start\n    at start (src/app.ts:15)\nCaused by: Error: ENOENT: …\n    at loadConfig (src/config.ts:7)",
   "occurredAt": "2026-08-03T…",
   "commitHash": "9f2c4a1e8b7d6035f1a2b3c4d5e6f7089a0b1c2d",
-  "branchName": "main",
-
-  // Everything this library captures beyond that. Kept rather than dropped: an unknown field
-  // costs nothing to ignore, and this is the only place some of it is ever recorded.
-  "service": { "name": "orders-api", "version": "2.1.0" },
-  "runtime": { "language": "nodejs", "version": "v24.12.0", "pid": 4711 },
-  "fingerprint": "aac734ec6c4e31ca",
-  "fingerprintInputs": ["Error", "Order <NUM> not found", "src/orders.js#loadOrder:41"],
-  "dedup": { "occurrences": 1, "suppressed": 0, "firstSeen": "…", "lastSeen": "…" },
-  "error": {
-    "mechanism": "unhandledRejection",       // | uncaughtException | handled
-    "timestamp": "2026-08-03T…",
-    "chain": [                               // outermost first, full detail on every link
-      { "type": "Error", "message": "order-service failed to start",
-        "code": null, "properties": {}, "suppressed": false, "frames": [ /* … */ ] },
-      { "type": "Error", "message": "ENOENT: no such file or directory, open '/app/config/production.json'",
-        "code": "ENOENT",
-        "properties": { "errno": "-2", "syscall": "open", "path": "/app/config/production.json" },
-        "suppressed": false,
-        "frames": [
-          { "method": "loadConfig", "declaringClass": null,
-            "file": "src/config.ts", "line": 7, "column": 15,
-            "applicationCode": true, "native": false, "sourceMapped": true,
-            "async": false, "package": null,
-            "codeFrame": { "start": 4, "target": 7,
-              "lines": ["", "function loadConfig(): Config {", "  // …",
-                        "  const raw = readFileSync('/app/config/production.json', 'utf8');", "…"] } }
-        ] }
-    ],
-    "context": { "orderId": "88213" }
-  }
+  "branchName": "main"
 }
 ```
 
-`errorMessage`/`exceptionType`/`stackTrace` describe the **root cause** — the same link the
-fingerprint is built on — since a typical ingest API has one slot for one exception, not a chain.
-The full chain is still there twice over: as text in `rawTrace` (`printStackTrace()`-style,
-`Caused by:` and all) and structured in `error.chain`, for whoever wants to parse rather than read
-it. `X-Api-Key` carries `CRASH_HEAL_API_KEY` as a header rather than a body field.
+`X-Api-Key` carries `CRASH_HEAL_API_KEY` as a header. No other header is sent.
 
-`dedup.suppressed` is what lets a receiver that reads it reconstruct true occurrence volume rather
-than just counting reports: `1 + suppressed` recovers what a cooldown caught and dropped in-process
-between this report and the last one — see [`demo/receiver.js`](demo/receiver.js) for it done in
-practice. `fingerprint` is the grouping key this library already computed; a receiver that computes
-its own key server-side can ignore it, or use it directly and skip recomputing one.
+**Exactly these keys, deliberately.** An ingest API that validates strictly rejects the whole
+request over an unrecognised field, which would take error reporting down silently — so there is a
+test asserting the key set is exactly this, not merely that the right fields are present.
 
-Everything under `error.chain` is the full structured capture. Five fields carry most of that
-value, and four of them have no JVM equivalent:
+`errorMessage`/`exceptionType`/`stackTrace` describe the **root cause**, since the API has one slot
+for one exception rather than a chain. `rawTrace` is the only field the rest of the chain survives
+in — rendered `printStackTrace()`-style, `Caused by:` and all — so a wrapped error still shows what
+wrapped it.
+
+The transport also guarantees it never emits a payload the API would 4002: frames without a file
+are dropped, and an error left with no frames at all still sends one placeholder rather than the
+empty array the spec forbids.
+
+### What is captured but not sent
+
+The library builds considerably more than the API has fields for. All of it still reaches
+`onCapture`, and a custom `Transport` can send it anywhere that wants it — it simply has nowhere to
+go in this payload:
+
+| | |
+|---|---|
+| the full cause chain | only the root cause fills the flat fields; `rawTrace` carries the rest as text |
+| `properties`, `codeFrame`, `package`, `async` per frame | no field |
+| `fingerprint` | the API computes its own `errorHash` server-side |
+| in-process dedup counts | no field — see the caveat under [Deduplication](#deduplication) |
+| `serviceName`, `serviceVersion`, `environment`, `instance` | no field; still accepted by `init()` |
+
+Those five per-frame and per-chain fields are what the capture layer is actually for, and four of
+them have no JVM equivalent:
 
 **`properties`** — every non-standard own property of the error, flattened to dotted keys. This is
 the largest difference from the JVM. A Java exception is only `(type, message, cause, stack)`; a
@@ -385,7 +360,7 @@ init({
 init({ dedup: false });          // report every occurrence
 ```
 
-Measured on the bundled demo: **15 occurrences of 3 defects leave the pod as 3 POSTs.** Production
+Measured on the bundled demo: **15 occurrences of 3 defects leave the pod as 4 POSTs.** Production
 ratios are far higher — the volume in an error stream is overwhelmingly one defect repeating inside
 one process, and that needs no coordination to suppress.
 
@@ -395,21 +370,22 @@ are one key. Vendor frames are excluded, so an Express upgrade does not re-finge
 Frames V8 recovered across an `await` are excluded too — they appear or not according to how the
 *caller* was written, which would otherwise split one defect in two.
 
+The fingerprint is **not sent** — the ingest API computes its own `errorHash` server-side and has no
+field for one. It exists purely to drive this gate.
+
 **What a per-process gate cannot do**, and what therefore belongs at the receiver:
 
 | | |
 |---|---|
-| Collapse across pods | N pods hitting one defect send N reports. Upsert on `fingerprint` at the receiver. |
-| Survive a restart | A crash-looping pod re-reports every boot — exactly when volume is highest. `dedup.occurrences` and `firstSeen` let the receiver tell a re-report from a new defect. |
+| Collapse across pods | N pods hitting one defect send N reports. The receiver's `errorHash` groups them. |
+| Survive a restart | A crash-looping pod re-reports every boot — exactly when volume is highest. |
 | Remember a fix was attempted | "A PR was opened for this key at v1.0.3 and it came back" is claim history, not dedup. |
 
-`fingerprintInputs` carries the exact strings that produced the hash, so a receiver can recompute or
-regroup without redeploying the fleet — the one real cost of hashing in the SDK rather than centrally.
-
-The algorithm is a byte-identical port of the Java `fingerprint` package, verified against a
-running server. A change to one is a change to both, or a mixed fleet splits one defect into two
-claims. One known divergence: that implementation redacts before it normalises, so a message carrying a
-detected secret hashes differently on the two sides.
+**One caveat worth knowing before you page on `occurrenceCount`.** Suppressed occurrences are never
+sent, so the server's counter counts *reports*, not occurrences — on the demo run above it records
+4 where 15 happened. That is the trade for not sending 15 requests. Lower
+`CRASH_HEAL_DEDUP_COOLDOWN_MS` for a finer count, or `CRASH_HEAL_DEDUP=false` for an exact one at
+full volume.
 
 ## The demo
 
@@ -423,31 +399,32 @@ docker compose up -d --build && ./demo.sh
 
 ```
 15 errors happened in the application
-3 reports left the pod
-the rest were counted and dropped in-process — no server involved
+4 reports left the pod
+the rest were suppressed in-process — never sent, so the server never sees them
 
-FINGERPRINT           N  PODS  ROOT CAUSE                 WHERE
---------------------------------------------------------------------------------------------
-12207a8fe4478ea3     14     1  TypeError                  src/orders.js:19
-1a79feb8c5afc8e6      1     1  TypeError                  src/orders.js:27
-8c0e804a902cf056      1     1  SyntaxError                src/orders.js:45
+ERRORHASH            N  STAGE      EXCEPTION      WHERE
+----------------------------------------------------------------------------------------
+64456e24b4fe3be1     2  INGESTED   TypeError      src/orders.js:19
+27abcd54cf81f09c     1  INGESTED   TypeError      src/orders.js:27
+ac6c6bbb43628564     1  INGESTED   SyntaxError    src/orders.js:45
 
-16 occurrences accounted for, delivered in 4 reports, grouped into 3 defects
+4 reports received, grouped into 3 error events by errorHash
 ```
 
-`N` is 14 rather than 1 because the count catches up: the first report leaves when exactly one
-occurrence has happened, and the eleven behind it travel on the next one after the cooldown. The
-volume is deferred, never discarded.
+`N` is the server's `occurrenceCount` — reports received, not occurrences. The eleven suppressed
+behind the first report never arrive, which is the whole point of suppressing them and also the
+reason that number is not 15.
 
-To see the case a per-process gate cannot handle, start a second instance:
+[`demo/receiver.js`](demo/receiver.js) mirrors the real ingest API: the same required fields, the
+same `4002` validation rules, the same `2003` response envelope, and an `errorHash` of its own for
+grouping. To see the case a per-process gate cannot handle, start a second instance:
 
 ```bash
 docker compose --profile fleet up -d
 ```
 
-Both pods report the same defect independently — `NEW` from one, `DUP` from the other — and the
-receiver collapses them into one claim across two pods. That is the join no amount of in-process
-work can do.
+Both pods report the same defect independently, and only the receiver's `errorHash` collapses them
+into one error event. That is the join no amount of in-process work can do.
 
 ## Logger integrations
 

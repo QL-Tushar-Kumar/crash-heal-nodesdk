@@ -7,12 +7,13 @@ import { HttpTransport, type HttpTransportOptions } from '../src/transport';
 import type { CapturedError } from '../src/types';
 
 /**
- * The wire payload is a union of two shapes: the flattened, single-exception fields a receiver's
- * ingest API is likely to require (`repoName`/`errorMessage`/`stackTrace`/…), and everything this
- * library already recorded before any particular ingest API existed (`service`, `fingerprint`,
- * `dedup`, the full cause chain). Nothing gets dropped on the assumption a receiver only wants one
- * shape — an unknown field costs a receiver nothing to ignore, and it's the only place some of this
- * (the fingerprint, the in-process dedup counts) is ever recorded.
+ * The wire payload is the ingest API's documented fields, exactly — no more.
+ *
+ * The library captures a great deal the API has no slot for: the full cause chain, per-frame
+ * properties, code frames, package attribution, the fingerprint, the in-process dedup counts. All
+ * of it is still built and still reaches `onCapture`; it simply does not travel here. Adding
+ * fields the spec does not list is a request the receiver may reject outright rather than ignore,
+ * so the assertion that the key set is *exactly* right is the point of the first test below.
  */
 
 function captured(): CapturedError {
@@ -42,7 +43,7 @@ function captured(): CapturedError {
       },
     ],
     mechanism: 'handled',
-    timestamp: new Date().toISOString(),
+    timestamp: '2026-08-06T09:15:00.000Z',
     context: {},
   };
 }
@@ -59,7 +60,12 @@ async function roundTrip(
     req.on('end', () => {
       received = { headers: req.headers, body: JSON.parse(raw) };
       res.writeHead(201, { 'content-type': 'application/json' }).end(
-        JSON.stringify({ code: 2003, status: true, data: { occurrenceCount: 1 } }),
+        JSON.stringify({
+          code: 2003,
+          status: true,
+          message: 'Error event ingested',
+          data: { stage: 'INGESTED', status: 'PENDING', occurrenceCount: 1 },
+        }),
       );
     });
   });
@@ -67,9 +73,7 @@ async function roundTrip(
   const { port } = server.address() as { port: number };
 
   const transport = new HttpTransport({
-    webhookUrl: `http://127.0.0.1:${port}/ingest`,
-    serviceName: 'orders-api',
-    serviceVersion: '2.1.0',
+    webhookUrl: `http://127.0.0.1:${port}/api/v1/errors/ingest`,
     ...options,
   });
   const ok = await transport.send(error);
@@ -78,44 +82,42 @@ async function roundTrip(
   return received!;
 }
 
-test('repoName/repoOwner are parsed from a GitHub repository URL', async () => {
-  const { body } = await roundTrip({ repository: 'https://github.com/QL-Tushar-Kumar/orders-api' });
-
-  assert.equal(body.repoOwner, 'QL-Tushar-Kumar');
-  assert.equal(body.repoName, 'orders-api');
-  // Also kept, in `service`, alongside the flattened top-level fields.
-  assert.equal(body.service.repository, 'https://github.com/QL-Tushar-Kumar/orders-api');
-});
-
-test('an explicit repoName/repoOwner wins over a parsed one', async () => {
+/**
+ * The contract, asserted as an exact key set rather than field-by-field. An extra key here is not
+ * harmless: an ingest API that validates strictly rejects the whole request over it, which would
+ * take error reporting down silently.
+ */
+test('sends exactly the ingest API fields, and nothing else', async () => {
   const { body } = await roundTrip({
-    repository: 'https://github.com/wrong-owner/wrong-repo',
-    repoOwner: 'QL-Tushar-Kumar',
-    repoName: 'orders-api',
+    repository: 'https://github.com/quokka-labs-llp/crash-heal-backend',
+    commit: 'a1b2c3d4',
+    branch: 'main',
   });
 
-  assert.equal(body.repoOwner, 'QL-Tushar-Kumar');
+  assert.deepEqual(Object.keys(body).sort(), [
+    'branchName',
+    'commitHash',
+    'errorMessage',
+    'exceptionType',
+    'occurredAt',
+    'rawTrace',
+    'repoName',
+    'repoOwner',
+    'stackTrace',
+  ]);
+});
+
+test('fills the required fields from the root cause', async () => {
+  const { body } = await roundTrip({ repository: 'https://github.com/you/orders-api' });
+
   assert.equal(body.repoName, 'orders-api');
-});
-
-test('a non-GitHub repository URL leaves repoName/repoOwner unset rather than guessing', async () => {
-  const { body } = await roundTrip({ repository: 'https://gitlab.com/team/orders-api' });
-
-  assert.equal(body.repoOwner, undefined);
-  assert.equal(body.repoName, undefined);
-});
-
-test('sends the root cause as errorMessage/exceptionType, and the full chain as rawTrace and error.chain', async () => {
-  const { body } = await roundTrip({});
-
+  assert.equal(body.repoOwner, 'you');
   assert.equal(body.errorMessage, 'Order 88213 not found');
   assert.equal(body.exceptionType, 'Error');
-  assert.match(body.rawTrace, /Error: Order 88213 not found/);
-  assert.match(body.rawTrace, /at loadOrder \(src\/orders\.js:41\)/);
-  assert.equal(body.error.chain[0].message, 'Order 88213 not found');
+  assert.equal(body.occurredAt, '2026-08-06T09:15:00.000Z');
 });
 
-test('stackTrace carries fileName/lineNumber/functionName, innermost frame first', async () => {
+test('stackTrace frames carry fileName/lineNumber/functionName, innermost first', async () => {
   const { body } = await roundTrip({});
 
   assert.deepEqual(body.stackTrace[0], {
@@ -125,25 +127,61 @@ test('stackTrace carries fileName/lineNumber/functionName, innermost frame first
   });
 });
 
-test('a frameless error still sends a non-empty stackTrace, since an ingest API may require one', async () => {
+/**
+ * `stackTrace` is required with at least one item, and every frame requires `fileName` — a report
+ * that violates either is a 4002, so the transport must never emit one. Frames without a file are
+ * dropped, and an error left with none at all still sends a placeholder.
+ */
+test('never emits a stackTrace the API would reject', async () => {
   const frameless = captured();
   frameless.chain[0].frames = [];
   const { body } = await roundTrip({}, frameless);
 
   assert.ok(Array.isArray(body.stackTrace) && body.stackTrace.length > 0);
-  assert.equal(body.stackTrace[0].fileName, 'unknown');
+  for (const frame of body.stackTrace) {
+    assert.ok(frame.fileName, 'every frame must have a fileName');
+  }
 });
 
-test('carries commitHash/branchName top-level and service.commit/service.branch, so nothing has to pick one home', async () => {
-  const { body } = await roundTrip({
-    commit: '9f2c4a1e8b7d6035f1a2b3c4d5e6f7089a0b1c2d',
-    branch: 'main',
+test('the whole cause chain survives in rawTrace, since only the root cause fills the other fields', async () => {
+  const wrapped = captured();
+  wrapped.chain.unshift({
+    type: 'ServiceError',
+    message: 'order lookup failed',
+    code: null,
+    properties: {},
+    suppressed: false,
+    frames: [],
   });
+  const { body } = await roundTrip({}, wrapped);
 
-  assert.equal(body.commitHash, '9f2c4a1e8b7d6035f1a2b3c4d5e6f7089a0b1c2d');
-  assert.equal(body.branchName, 'main');
-  assert.equal(body.service.commit, '9f2c4a1e8b7d6035f1a2b3c4d5e6f7089a0b1c2d');
-  assert.equal(body.service.branch, 'main');
+  // The flattened fields describe the root cause…
+  assert.equal(body.errorMessage, 'Order 88213 not found');
+  // …and rawTrace is the only place the wrapper is still visible.
+  assert.match(body.rawTrace, /ServiceError: order lookup failed/);
+  assert.match(body.rawTrace, /Caused by: Error: Order 88213 not found/);
+  assert.match(body.rawTrace, /at loadOrder \(src\/orders\.js:41\)/);
+});
+
+test('repoName/repoOwner parse from a GitHub URL, and an explicit pair wins', async () => {
+  const parsed = await roundTrip({ repository: 'git@github.com:quokka-labs-llp/crash-heal-backend.git' });
+  assert.equal(parsed.body.repoOwner, 'quokka-labs-llp');
+  assert.equal(parsed.body.repoName, 'crash-heal-backend');
+
+  const explicit = await roundTrip({
+    repository: 'https://github.com/wrong-owner/wrong-repo',
+    repoOwner: 'quokka-labs-llp',
+    repoName: 'crash-heal-backend',
+  });
+  assert.equal(explicit.body.repoOwner, 'quokka-labs-llp');
+  assert.equal(explicit.body.repoName, 'crash-heal-backend');
+});
+
+test('a non-GitHub repository URL leaves repoName/repoOwner unset rather than guessing', async () => {
+  const { body } = await roundTrip({ repository: 'https://gitlab.com/team/orders-api' });
+
+  assert.equal(body.repoName, undefined);
+  assert.equal(body.repoOwner, undefined);
 });
 
 test('omits commitHash/branchName rather than inventing them when unset', async () => {
@@ -161,38 +199,16 @@ test('sends X-Api-Key when configured, and omits the header entirely otherwise',
   assert.equal(withoutKey.headers['x-api-key'], undefined);
 });
 
-test('still carries the service name/version headers, unchanged from before', async () => {
-  const { headers, body } = await roundTrip({});
-
-  assert.equal(headers['x-crash-heal-service'], 'orders-api');
-  assert.equal(headers['x-crash-heal-service-version'], '2.1.0');
-  assert.equal(body.service.name, 'orders-api');
-  assert.equal(body.service.version, '2.1.0');
-});
-
 /**
- * `roundTrip` sends a `CapturedError` straight through, bypassing the dedup gate in index.ts that
- * normally stamps `fingerprint` on before delivery — so this constructs one already stamped, the
- * shape a real send always has.
- */
-test('when the payload carries a fingerprint, it also arrives as a header', async () => {
-  const stamped: CapturedError = { ...captured(), fingerprint: 'abc123' };
-  const { headers, body } = await roundTrip({}, stamped);
-
-  assert.equal(headers['x-crash-heal-fingerprint'], 'abc123');
-  assert.equal(body.fingerprint, 'abc123');
-});
-
-/**
- * The guarantee that makes provenance safe to send. If any of it reached the hash, the same defect
- * would claim separately per branch and per deploy — one bug, a new webhook every release.
+ * The fingerprint still drives the in-process dedup gate — it just has no field in this payload.
+ * This is the guarantee that keeps it worth computing: if provenance reached the hash, the same
+ * defect would claim separately per branch and per deploy.
  */
 test('branch and commit never enter the fingerprint', () => {
   const key = fingerprint(captured().chain);
   const inputs = [key.rootCauseType, key.normalizedMessage, ...key.topFrames].join('|');
 
   assert.ok(!inputs.includes('main'));
-  assert.ok(!inputs.includes('9f2c4a1e'));
-  // Same chain, and the hash is a pure function of it — provenance is not an argument at all.
+  assert.ok(!inputs.includes('a1b2c3d4'));
   assert.equal(key.hash, fingerprint(captured().chain).hash);
 });

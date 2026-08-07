@@ -16,13 +16,13 @@ hit() {
   printf '  %-38s -> %s\n' "$1" "$status"
 }
 
-# Total POSTs the receiver has accepted, across every claim — not occurrenceCount, which now
-# reconstructs true volume (1 + dedup.suppressed) rather than counting reports.
+# Total occurrenceCount the receiver has recorded. One accepted POST bumps it by exactly one, the
+# way the real API's dedup counter does, so this is "how many reports arrived".
 received() {
   curl -s "$RECEIVER/errors" | python3 -c "
 import json, sys
 try:
-    print(sum(c['reports'] for c in json.load(sys.stdin)))
+    print(sum(e['occurrenceCount'] for e in json.load(sys.stdin)))
 except Exception:
     print(0)
 " 2>/dev/null || echo 0
@@ -57,13 +57,12 @@ AFTER=$(received)
 bold "What the pod decided to send"
 printf '  %s errors happened in the application\n' 15
 printf '  %s reports left the pod\n' "$((AFTER - BEFORE))"
-echo "  the rest were counted and dropped in-process — no server involved"
+echo "  the rest were suppressed in-process — never sent, so the server never sees them"
 echo
-echo "  The bare ingest API has no field for 'and N more suppressed since last report', so a"
-echo "  receiver that only reads repoName/errorMessage/stackTrace/… would only ever learn a"
-echo "  report arrived, never the volume behind it. This SDK still sends dedup.suppressed"
-echo "  alongside those fields, so a receiver that reads it can reconstruct the true count —"
-echo "  see occurrenceCount below, which does exactly that."
+echo "  Note this means the server's occurrenceCount counts *reports*, not occurrences: the 11"
+echo "  suppressed here are invisible to it. That is the trade for not sending 15 requests."
+echo "  Lower CRASH_HEAL_DEDUP_COOLDOWN_MS for a finer count, or CRASH_HEAL_DEDUP=false for an"
+echo "  exact one at full volume."
 
 bold "5. A still-firing defect is re-reported once the cooldown elapses"
 echo "   CRASH_HEAL_DEDUP_COOLDOWN_MS is 10s here; the default is 15 minutes."
@@ -74,27 +73,25 @@ sleep 2
 bold "What the receiver holds"
 curl -s "$RECEIVER/errors" | python3 -c "
 import json, sys
-claims = json.load(sys.stdin)
-if not claims:
+events = json.load(sys.stdin)
+if not events:
     print('  nothing yet — is the receiver running?'); raise SystemExit
-print(f\"  {'KEY':<18} {'N':>4} {'SRC':>4}  {'EXCEPTION':<20} WHERE\")
-print('  ' + '-' * 90)
-for c in sorted(claims, key=lambda c: -c['occurrenceCount']):
-    top = c['stackTrace'][0] if c['stackTrace'] else {}
+print(f\"  {'ERRORHASH':<18} {'N':>3}  {'STAGE':<10} {'EXCEPTION':<14} WHERE\")
+print('  ' + '-' * 88)
+for e in sorted(events, key=lambda e: -e['occurrenceCount']):
+    top = e['stackTrace'][0] if e['stackTrace'] else {}
     where = f\"{top.get('fileName','?')}:{top.get('lineNumber','?')}\"
-    print(f\"  {c['key']:<18} {c['occurrenceCount']:>4} {len(c['sources']):>4}  \"
-          f\"{(c['exceptionType'] or '?')[:19]:<20} {where}\")
+    print(f\"  {e['errorHash']:<18} {e['occurrenceCount']:>3}  {e['stage']:<10} \"
+          f\"{(e['exceptionType'] or '?')[:13]:<14} {where}\")
 print()
-print(f\"  {sum(c['occurrenceCount'] for c in claims)} occurrences accounted for, \"
-      f\"delivered in {sum(c['reports'] for c in claims)} reports, \"
-      f\"grouped into {len(claims)} defects\")
-print(\"  N is occurrenceCount reconstructed from dedup.suppressed, not a count of POSTs.\")
-print(\"  SRC prefers service.instance (the pod hostname); falls back to the TCP connection when\")
-print(\"  a caller doesn't send one — the bare ingest API has no instance field at all.\")
+print(f\"  {sum(e['occurrenceCount'] for e in events)} reports received, \"
+      f\"grouped into {len(events)} error events by errorHash\")
+print(\"  Grouping is the receiver's, on its own hash — the SDK sends no fingerprint, because\")
+print(\"  the ingest API has no field for one.\")
 " 2>/dev/null || curl -s "$RECEIVER/errors"
 
 bold "The line the receiver printed as it happened"
 echo "  docker compose logs receiver"
 echo
-echo "  NEW = novel to the whole fleet, this is what would reach a fixer agent"
-echo "  DUP = a source that had not reported it yet, or the same one after a restart"
+echo "  NEW = a new errorHash, stage=INGESTED, the one a fixer agent would pick up"
+echo "  DUP = same errorHash, occurrenceCount incremented, no new work"
